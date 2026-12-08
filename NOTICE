@@ -1,0 +1,18 @@
+FireChart FHIR(R) CORS Proxy
+Copyright (c) 2026 Dmitry Baranov
+
+This software is licensed under the Apache License, version 2.0
+(SPDX: Apache-2.0), see the LICENSE file.
+
+Contributions are accepted only under the Contributor License Agreement
+(CLA), which allows the copyright holder to license them under other terms
+as well.
+
+The license grants no rights to the names, trademarks or logos of the
+copyright holder (Apache-2.0, section 6): FireChart is a trademark of the
+copyright holder.
+
+FHIR(R) is the registered trademark of Health Level Seven International (HL7),
+its use does not constitute endorsement by HL7.
+
+Third-party components keep their own licenses.

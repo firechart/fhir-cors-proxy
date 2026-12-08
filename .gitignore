@@ -1,0 +1,23 @@
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local configuration and secrets never belong here
+appsettings.Local.json
+appsettings.*.Local.json
+.env
+*.pfx
+*.key
+*.pem
+
+logs/
+config/proxy.json

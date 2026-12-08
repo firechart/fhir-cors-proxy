@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+artifacts/
+TestResults/
+.git/
+.github/
+.vs/
+.idea/
+.vscode/
+*.md
+notes/
