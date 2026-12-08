@@ -3,9 +3,6 @@
 A small reverse proxy that lets a web application in a browser read a FHIR® server which does not answer cross-origin requests (CORS). You run
 it yourself, next to your FHIR server. It was written for [FireChart Browser](https://firechart.org) and works with any browser client of FHIR.
 
-> **Status: early.** Version 0.1 is the first release: it does what this page says and is covered by its tests, and it has not run in an
-> installation yet. Tell us what you find in the [issues](https://github.com/firechart/fhir-cors-proxy/issues).
-
 ## Read this first
 
 - **The proxy gives access to the FHIR server to everyone who can reach the proxy, to read and to write.** The check of the `Origin` header stops other web pages in a
