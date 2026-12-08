@@ -3,7 +3,8 @@
 A small reverse proxy that lets a web application in a browser read a FHIR® server which does not answer cross-origin requests (CORS). You run
 it yourself, next to your FHIR server. It was written for [FireChart Browser](https://firechart.org) and works with any browser client of FHIR.
 
-> **Status: not released yet.** The code of `main` does what this page says and is covered by its tests; it has not run in an installation.
+> **Status: early.** Version 0.1 is the first release: it does what this page says and is covered by its tests, and it has not run in an
+> installation yet. Tell us what you find in the [issues](https://github.com/firechart/fhir-cors-proxy/issues).
 
 ## Read this first
 
@@ -67,11 +68,10 @@ with the slashes escaped as JSON allows (`https:\/\/`) and percent-encoded as in
 HAPI FHIR (`hapi`), SMART Health IT (`smart`) and Firely Server (`firely`). They answer cross-origin requests themselves and need no
 proxy; they are there to show what it does. The image itself knows no server: without a configuration the proxy forwards nothing.
 
-Until the first release build the image yourself (`docker build -t fhir-cors-proxy .`), afterwards take
-`ghcr.io/firechart/fhir-cors-proxy`. From the folder of the repository:
+From the folder of the repository:
 
 ```sh
-docker run --rm -p 8080:8080 -v "$PWD/examples/public-servers.json:/app/config/proxy.json:ro" fhir-cors-proxy
+docker run --rm -p 8080:8080 -v "$PWD/examples/public-servers.json:/app/config/proxy.json:ro" ghcr.io/firechart/fhir-cors-proxy
 ```
 
 ```sh
@@ -279,6 +279,21 @@ records of that time: they are not kept for later, and the console and the files
 A sink is switched off by `"Enabled": false` in its block. The levels of the section (`MinimumLevel`) can make the log quieter and cannot
 make it log requests: the messages of the web server and of the forwarder below a warning are dropped before any sink sees them. A sink that
 fails (a folder without rights, a collector that does not answer) says so on the standard error stream and the proxy keeps working.
+
+## Capacity
+
+The proxy has no settings of its own for load, and none is needed to start with.
+
+- It keeps no state: run as many instances as you need behind a load balancer, all with the same `PublicAddress`.
+- Answers and large requests pass as streams, so memory does not grow with their size. A text body of a request up to 1 MB is held whole
+  while it is sent. Limit the memory by the limit of the container: .NET sizes itself by it.
+- The work is the compression of answers for the client and the search for addresses in them, both by the processor. Expect the processor
+  to be the limit, and the FHIR server behind the proxy to be slower than the proxy.
+- There is no limit of connections, neither from clients nor to an upstream server. A connection to an upstream server is replaced after
+  5 minutes, so that a new address of that server in DNS is taken up without a restart.
+- What the web server of .NET can limit (connections, the size of a request, the rates) is the section `Kestrel`, see *Configuration*.
+
+The proxy has not been measured under load yet: there are no figures of requests per second to promise.
 
 ## Building
 

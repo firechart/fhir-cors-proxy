@@ -15,6 +15,9 @@ internal sealed class Upstreams : IDisposable
 
     private static readonly TimeSpan s_connectTimeout = TimeSpan.FromSeconds(15);
 
+    // A connection kept for longer would not see a new address of the upstream server in DNS. A request in flight is not cut
+    private static readonly TimeSpan s_connectionLifetime = TimeSpan.FromMinutes(5);
+
     private readonly Dictionary<string, Upstream> _byName;
 
     public Upstreams(ProxySettings settings, ILoggerFactory logs)
@@ -63,6 +66,7 @@ internal sealed class Upstreams : IDisposable
             AutomaticDecompression = DecompressionMethods.None,
             UseCookies = false,
             ConnectTimeout = s_connectTimeout,
+            PooledConnectionLifetime = s_connectionLifetime,
             EnableMultipleHttp2Connections = true
         };
         handler.SslOptions.RemoteCertificateValidationCallback = UpstreamCertificate.Check(upstream, log);
