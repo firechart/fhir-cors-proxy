@@ -3,6 +3,45 @@
 A small reverse proxy that lets a web application in a browser read a FHIR® server which does not answer cross-origin requests (CORS). You run
 it yourself, next to your FHIR server. It was written for [FireChart Browser](https://firechart.org) and works with any browser client of FHIR.
 
+## Installation
+
+The image is [`ghcr.io/firechart/fhir-cors-proxy`](https://github.com/firechart/fhir-cors-proxy/pkgs/container/fhir-cors-proxy) for `linux/amd64`
+and `linux/arm64`, one tag per [release](https://github.com/firechart/fhir-cors-proxy/releases).
+
+```sh
+docker pull ghcr.io/firechart/fhir-cors-proxy
+```
+
+[Try it](#try-it) runs it against public test servers, [Configuration](#configuration) points it at your own.
+
+## Contents
+
+- [Installation](#installation)
+- [Read this first](#read-this-first)
+- [When you need it](#when-you-need-it)
+- [What it does](#what-it-does)
+- [What it does not do](#what-it-does-not-do)
+- [Known limits](#known-limits)
+- [Try it](#try-it)
+- [Configuration](#configuration)
+  - [One server at the root](#one-server-at-the-root)
+  - [The subdomains of a domain](#the-subdomains-of-a-domain)
+  - [Every origin](#every-origin)
+  - [An outbound proxy](#an-outbound-proxy)
+  - [TLS](#tls)
+  - [SMART on FHIR](#smart-on-fhir)
+- [Errors](#errors)
+- [Logs](#logs)
+  - [OpenTelemetry](#opentelemetry)
+- [Troubleshooting](#troubleshooting)
+- [Capacity](#capacity)
+- [Building](#building)
+- [Releases](#releases)
+- [Standards](#standards)
+- [Security](#security)
+- [Contributing](#contributing)
+- [License](#license)
+
 ## Read this first
 
 - **The proxy gives access to the FHIR server to everyone who can reach the proxy, to read and to write.** The check of the `Origin` header stops other web pages in a
