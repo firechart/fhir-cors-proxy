@@ -42,6 +42,36 @@ public class ProxySettingsTests
         Assert.That(settings.Allows("https://other.clinic.org"), Is.True);
     }
 
+    [TestCase("https://app.clinic.org", true)]
+    [TestCase("https://APP-2.Clinic.org", true)]
+    [TestCase("https://clinic.org", false, Description = "the domain itself is written beside the pattern")]
+    [TestCase("https://a.b.clinic.org", false, Description = "one label")]
+    [TestCase("http://app.clinic.org", false, Description = "the scheme as written")]
+    [TestCase("https://app.clinic.org:8443", false, Description = "the port as written")]
+    [TestCase("https://app.clinic.org.evil.example", false)]
+    [TestCase("https://evil.example/.clinic.org", false)]
+    [TestCase("https://evil.example#.clinic.org", false)]
+    [TestCase("https://user@evil.example:x.clinic.org", false)]
+    [TestCase("https://.clinic.org", false)]
+    [TestCase("https://evilclinic.org", false)]
+    public void A_star_in_place_of_the_first_label_allows_the_subdomains(string origin, bool allowed)
+    {
+        var settings = Read(("PublicAddress", "https://p"), ("AllowedOrigins:0", "https://*.clinic.org/"));
+
+        Assert.That(settings.Allows(origin), Is.EqualTo(allowed));
+        Assert.That(settings.AllowsAnyOrigin, Is.False);
+    }
+
+    [Test]
+    public void A_pattern_with_a_port_allows_that_port_alone()
+    {
+        var settings = Read(("PublicAddress", "https://p"), ("AllowedOrigins:0", "http://*.clinic.local:5173"));
+
+        Assert.That(settings.Allows("http://app.clinic.local:5173"), Is.True);
+        Assert.That(settings.Allows("http://app.clinic.local"), Is.False);
+        Assert.That(settings.Allows("http://app.clinic.local:51730"), Is.False);
+    }
+
     [Test]
     public void Without_a_setting_the_timeout_is_five_minutes()
         => Assert.That(Read(("PublicAddress", "https://p"), ("Upstreams:main", "https://f")).Upstreams[0].Timeout, Is.EqualTo(TimeSpan.FromMinutes(5)));
@@ -59,7 +89,13 @@ public class ProxySettingsTests
     [TestCase("Upstreams:main:Redirect", "yes", "Upstreams:main:Redirect")]
     [TestCase("Upstreams:main:CertificateSha256", "12345", "Upstreams:main:CertificateSha256")]
     [TestCase("Upstreams:main:CertificateAuthority", "no-such-file.pem", "Upstreams:main:CertificateAuthority")]
-    [TestCase("AllowedOrigins:0", "https://*.clinic.org", "is a pattern")]
+    [TestCase("AllowedOrigins:0", "https://app.*.clinic.org", "is not a pattern")]
+    [TestCase("AllowedOrigins:0", "https://*clinic.org", "is not a pattern")]
+    [TestCase("AllowedOrigins:0", "https://*.*.clinic.org", "is not a pattern")]
+    [TestCase("AllowedOrigins:0", "https://*.org", "is not a pattern")]
+    [TestCase("AllowedOrigins:0", "*://*.clinic.org", "is not a pattern")]
+    [TestCase("AllowedOrigins:0", "https://*.clinic.org:*", "is not a pattern")]
+    [TestCase("AllowedOrigins:0", "https://*.clinic.org/path", "is not a pattern")]
     [TestCase("AllowedOrigins:0", "https://app.clinic.org/path", "AllowedOrigins")]
     [TestCase("Timeout", "-00:00:01", "Timeout")]
     [TestCase("KeepAddresses:0", "/oauth/authorize", "KeepAddresses")]

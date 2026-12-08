@@ -112,7 +112,7 @@ With it `https://fhir-proxy.clinic.example/main/Patient` is `https://fhir.clinic
 |---|---|
 | `PublicAddress` | The address the browsers reach the proxy at, also behind a load balancer. It is written into answers in place of the address of the upstream server. Never taken from a request. |
 | `CheckPublicAddress` | `false` switches off the check of `PublicAddress` at the start, for a host that cannot reach its own public address. By default `true`, see *Logs*. |
-| `AllowedOrigins` | The origins of the web applications that may use the proxy from a browser (`https://host` or `https://host:port`), each written whole: no patterns. `"*"` alone allows every origin, see *Every origin* below. A request without an `Origin` header, of a script, is forwarded. |
+| `AllowedOrigins` | The origins of the web applications that may use the proxy from a browser (`https://host` or `https://host:port`), each written whole. `https://*.clinic.example` allows the subdomains of a domain, see *The subdomains of a domain* below. `"*"` alone allows every origin, see *Every origin* below. A request without an `Origin` header, of a script, is forwarded. |
 | `Timeout` | How long an upstream server may be silent, `hh:mm:ss`. By default `00:05:00`. It counts from the last part of an answer: an answer that keeps coming is not cut. `00:00:00` switches it off. |
 | `Upstreams:<name>` | An upstream server. The name is the first part of the address at the proxy: letters, digits, `.`, `_`, `-`. The value is its address or the settings below. |
 | `Upstreams:<name>:Address` | The base address of the server, `http://` or `https://`. Also one exact address, the token endpoint of an authorization server. |
@@ -128,6 +128,25 @@ The certificate of an upstream server is checked always, and there is no setting
 `CertificateAuthority` and `CertificateSha256` it is checked against the root certificates of the image.
 
 An outbound proxy of the network is taken from the environment variables `HTTPS_PROXY` and `NO_PROXY`, as .NET does.
+
+### The subdomains of a domain
+
+A star in place of the first label of the host allows every origin that has one label there:
+
+```jsonc
+"AllowedOrigins": [
+  "https://*.clinic.example",   // https://firechart.clinic.example, https://lite.clinic.example
+  "https://clinic.example"      // the domain itself is not under the pattern
+]
+```
+
+The scheme and the port are as written: `https://*.clinic.example` allows neither `http://app.clinic.example` nor
+`https://app.clinic.example:8443` (that one is `https://*.clinic.example:8443`). The star is one label, so `https://a.b.clinic.example`
+is not allowed, and it stands nowhere else: `https://app.*.example`, `https://*clinic.example` and `https://*.org` stop the proxy at
+its start.
+
+Every subdomain is allowed, also one that is forgotten or handed to a service of somebody else: a page there can use the proxy.
+Where the applications are few, list them.
 
 ### Every origin
 
@@ -404,7 +423,7 @@ a certificate of its own authority: give it as `CertificateAuthority` of the ups
   `openssl s_client -connect host:443 </dev/null | openssl x509 -noout -fingerprint -sha256`
 
 **The browser reports a CORS error.** The answer is 403 with `X-Cors-Proxy-Error: origin-not-allowed`: the origin of the page is not in
-`AllowedOrigins`. It must match exactly, with the scheme and the port (`http://localhost:5173` is not `http://localhost`). The start of
+`AllowedOrigins`. It must match exactly, with the scheme and the port (`http://localhost:5173` is not `http://localhost`), or a pattern of a subdomain. The start of
 the log lists the origins the proxy allows. A page opened from a file has the origin `null`.
 
 **The browser blocks the request before it is sent.** A page at `https://` may not call a proxy at `http://` (mixed content): give the

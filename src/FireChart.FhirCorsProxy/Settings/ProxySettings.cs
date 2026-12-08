@@ -18,6 +18,8 @@ internal sealed partial class ProxySettings
     public const string HealthPath = "healthz";
     public const string AnyOrigin = "*";
 
+    private const string SubdomainMark = "://*.";
+
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
 
     private static readonly string[] s_upstreamKeys = ["Address", "CertificateAuthority", "CertificateSha256", "Timeout", "Redirect"];
@@ -47,7 +49,40 @@ internal sealed partial class ProxySettings
     // "*" in the list: a page of any site may use the proxy
     public bool AllowsAnyOrigin => AllowedOrigins.Contains(AnyOrigin);
 
-    public bool Allows(string origin) => AllowsAnyOrigin || AllowedOrigins.Contains(origin.TrimEnd('/'), StringComparer.OrdinalIgnoreCase);
+    public bool Allows(string origin)
+    {
+        origin = origin.TrimEnd('/');
+        return AllowsAnyOrigin
+            || AllowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase)
+            || AllowedOrigins.Any(allowed => IsSubdomainPattern(allowed) && MatchesSubdomain(allowed, origin));
+    }
+
+    // https://*.clinic.example: any one label in place of the star, the scheme and the port as written
+    private static bool IsSubdomainPattern(string allowed) => allowed.Contains(SubdomainMark, StringComparison.Ordinal);
+
+    private static bool MatchesSubdomain(string pattern, string origin)
+    {
+        var star = pattern.IndexOf('*', StringComparison.Ordinal);
+        var prefix = pattern.AsSpan(0, star);
+        var suffix = pattern.AsSpan(star + 1);
+        var value = origin.AsSpan();
+        if (value.Length <= prefix.Length + suffix.Length
+            || !value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            || !value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        foreach (var character in value[prefix.Length..^suffix.Length])
+        {
+            if (!char.IsAsciiLetterOrDigit(character) && character != '-')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public string PublicAddressOf(string upstream) => $"{PublicAddress}/{upstream}";
 
@@ -176,13 +211,34 @@ internal sealed partial class ProxySettings
         var origin = value.TrimEnd('/');
         if (origin.Contains('*', StringComparison.Ordinal))
         {
-            errors.Add($"AllowedOrigins: '{value}' is a pattern. An origin is written whole, and '*' alone allows every origin.");
-            return null;
+            return SubdomainPattern(origin, value, errors);
         }
 
         if (origin != "null" && (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.AbsolutePath != "/" || uri.Query.Length > 0))
         {
             errors.Add($"AllowedOrigins: '{value}' is not an origin of the form https://host or https://host:port.");
+            return null;
+        }
+
+        return origin;
+    }
+
+    // The star stands for one label, the leftmost, of a domain of two labels or more
+    private static string? SubdomainPattern(string origin, string value, List<string> errors)
+    {
+        var mark = origin.IndexOf(SubdomainMark, StringComparison.Ordinal);
+        var written = mark < 0 ? null : string.Concat(origin.AsSpan(0, mark), "://x.", origin.AsSpan(mark + SubdomainMark.Length));
+        if (written is null
+            || written.Contains('*', StringComparison.Ordinal)
+            || !Uri.TryCreate(written, UriKind.Absolute, out var uri)
+            || uri.AbsolutePath != "/"
+            || uri.Query.Length > 0
+            || uri.UserInfo.Length > 0
+            || uri.HostNameType != UriHostNameType.Dns
+            || uri.Host.Count(character => character == '.') < 2)
+        {
+            errors.Add($"AllowedOrigins: '{value}' is not a pattern of the form https://*.clinic.example or https://*.clinic.example:port. "
+                + "The star stands for the leftmost label of a host, and '*' alone allows every origin.");
             return null;
         }
 

@@ -10,6 +10,7 @@
   // "CheckPublicAddress": false,
 
   // The origins of the web applications that may use the proxy from a browser: scheme, host and port, no path.
+  // "https://*.clinic.example" allows every subdomain of a domain (one label, the same scheme and port).
   // "*" allows every origin and is not recommended: see Every origin in the README.
   "AllowedOrigins": [
     "https://firechart.clinic.example"
