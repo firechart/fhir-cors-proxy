@@ -143,10 +143,54 @@ request, never with `*` itself.
 
 ### TLS
 
-The proxy serves TLS itself when `Kestrel` has an endpoint with a certificate (two PEM files, see the example), on a port of your choice;
-restart the container after you replace the certificate. Without it the proxy listens on port 8080 without TLS, for a load balancer or an
-ingress that has the certificate. Whatever stands in front of the proxy writes its own log: switch its request log off or keep the query
-string out of it.
+Without the section `Kestrel` the proxy listens on port 8080 without TLS, for a load balancer, an ingress or a tunnel that has the
+certificate. The proxy serves TLS itself when `Kestrel` has an endpoint with a certificate:
+
+```jsonc
+"PublicAddress": "https://fhir-proxy.clinic.example:8443",
+
+"Kestrel": {
+  "Endpoints": {
+    "Https": {
+      "Url": "https://*:8443",
+      "Certificate": {
+        "Path": "certs/proxy.pem",
+        "KeyPath": "certs/proxy.key"
+      }
+    }
+  }
+}
+```
+
+- `Url` is the port inside the container, of your choice; publish it (`-p 8443:8443`, or `-p 443:8443` and no port in
+  `PublicAddress`). The endpoint replaces port 8080: for both, add a second endpoint `"Http": { "Url": "http://*:8080" }`.
+- `Path` is the certificate in PEM, followed in the same file by the intermediate certificates of its chain (the `fullchain.pem` of
+  Let's Encrypt and the like). `KeyPath` is its private key in PEM. Paths are relative to the application: mount the folder at
+  `/app/certs`, read only.
+- The key must be readable by the user of the image (uid 1654): `chown 1654 proxy.key && chmod 400 proxy.key` on the host. A key
+  nobody else may read and the container cannot read either stops the proxy at its start.
+- An encrypted key takes `"Password"` beside `KeyPath`. Keep it out of the file: the environment variable
+  `Kestrel__Endpoints__Https__Certificate__Password`. Every setting of the section has such a variable
+  (`Kestrel__Endpoints__Https__Url`, `...__Certificate__Path`).
+- A PKCS#12 file (`.pfx`, `.p12`) is `"Path"` and `"Password"` without `KeyPath`.
+- Restart the container after you replace the certificate.
+
+Check it from another machine:
+
+```bash
+curl -i https://fhir-proxy.clinic.example:8443/healthz
+openssl s_client -connect fhir-proxy.clinic.example:8443 -servername fhir-proxy.clinic.example </dev/null | openssl x509 -noout -subject -issuer -dates
+```
+
+The browsers of the users must trust the certificate: a request from a page to a proxy with a certificate the browser does not trust
+fails without a question to the user. A certificate of the organization's own authority works where that authority is installed on
+the workstations. The check of `PublicAddress` at the start goes by the root certificates of the image, which do not have that
+authority: the proxy then warns that its public address cannot be reached, its TLS certificate is refused. Set `CheckPublicAddress`
+to `false` there.
+
+Everything else of the endpoint (the protocols of TLS, client certificates, HTTP/2) is in the
+[documentation of Kestrel](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/endpoints). Whatever stands in front
+of the proxy writes its own log: switch its request log off or keep the query string out of it.
 
 ### SMART on FHIR
 
