@@ -15,6 +15,7 @@ try
     builder.Services.AddSingleton<Upstreams>();
     builder.Services.AddSingleton<ProxyHandler>();
     builder.Services.AddHttpForwarder();
+    builder.Services.AddHostedService<UpstreamCheck>();
 
     // A body is streamed to the upstream server, which decides what is too large. The section Kestrel of an installation stands over it
     builder.Services.Configure<KestrelServerOptions>(options =>

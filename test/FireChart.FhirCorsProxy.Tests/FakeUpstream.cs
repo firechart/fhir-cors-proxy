@@ -32,6 +32,11 @@ internal sealed class FakeUpstream : IAsyncDisposable
 
     public ConcurrentQueue<Received> Requests { get; } = new();
 
+    // The requests of the check the proxy makes at its start, kept apart from those it forwards
+    public ConcurrentQueue<Received> Checks { get; } = new();
+
+    public int CheckStatus { get; set; } = StatusCodes.Status405MethodNotAllowed;
+
     public Func<HttpContext, Received, Task> Answer { get; set; } = (context, _) => JsonAsync(context, "{}");
 
     public static async Task<FakeUpstream> StartAsync(X509Certificate2? certificate = null)
@@ -61,6 +66,13 @@ internal sealed class FakeUpstream : IAsyncDisposable
                 context.Request.Path + context.Request.QueryString,
                 context.Request.Headers.ToDictionary(header => header.Key, header => header.Value.ToString(), StringComparer.OrdinalIgnoreCase),
                 await reader.ReadToEndAsync(context.RequestAborted));
+            if (received.Headers.GetValueOrDefault("User-Agent", "").Contains("(startup check)", StringComparison.Ordinal))
+            {
+                upstream!.Checks.Enqueue(received);
+                context.Response.StatusCode = upstream.CheckStatus;
+                return;
+            }
+
             upstream!.Requests.Enqueue(received);
             await upstream.Answer(context, received);
         });

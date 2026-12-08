@@ -179,7 +179,20 @@ The log holds the start and the stop of the proxy and its failures, never a requ
 - the console;
 - files `logs/fhir-cors-proxy-<date>.log`, a new one each day, the last 10 kept. In the image the folder is the volume `/app/logs`.
 
-Change it in `config/proxy.json` (see *Configuration*), or by environment variables for single values:
+At its start the proxy asks every upstream server once (a `HEAD` of its address, 10 seconds at most) and says in the log what it found:
+
+```text
+[INF] Upstream 'main' is reachable
+[WRN] Upstream 'lab': the TLS certificate is refused, the certificate is not issued by a trusted authority
+[WRN] Upstream 'lab' cannot be used: its TLS certificate is refused. See CertificateAuthority and CertificateSha256
+[WRN] Upstream 'old' cannot be reached at the start: HttpRequestException < SocketException:ConnectionRefused. The proxy will keep trying with every request
+```
+
+Any answer of the server counts as reachable, an error too: the check is about the way to the server and its certificate. The proxy
+starts whatever the check finds, and nothing is checked again later. The request names itself in `User-Agent`
+(`fhir-cors-proxy/<version> (startup check)`), so the log of the FHIR server tells it from a request of a client.
+
+Change where the log goes in `config/proxy.json` (see *Configuration*), or by environment variables for single values:
 
 ```sh
 # 30 days of files
@@ -276,6 +289,71 @@ records of that time: they are not kept for later, and the console and the files
 A sink is switched off by `"Enabled": false` in its block. The levels of the section (`MinimumLevel`) can make the log quieter and cannot
 make it log requests: the messages of the web server and of the forwarder below a warning are dropped before any sink sees them. A sink that
 fails (a folder without rights, a collector that does not answer) says so on the standard error stream and the proxy keeps working.
+
+## Troubleshooting
+
+Start with the log of the proxy: it names every problem of the configuration and of an upstream server. In a browser, look at the answer
+in the developer tools: an error of the proxy itself has the header `X-Cors-Proxy-Error` (see *Errors*), an error without it came from
+the FHIR server.
+
+**The proxy does not start.** It prints what is wrong with the configuration on the standard error stream and exits with code 1
+(`docker logs`). Every wrong setting is named at once. Of a file that is not JSON it says only that, with the name of the file: check its commas
+and braces.
+
+**"No upstream server is configured".** The proxy did not find `config/proxy.json`: check that the file is mounted at
+`/app/config/proxy.json`, as a file and not as a folder, and that the user of the image (uid 1654) may read it.
+
+**"Upstream ... cannot be reached at the start".** The kind in the message says why:
+
+- `SocketException:HostNotFound`: the name of the server is not known inside the container. Check the DNS of the container.
+- `SocketException:ConnectionRefused`: nothing listens there. Inside a container `localhost` is the container itself: use the name of
+  the service or of the host.
+- "did not answer in 10 s": a firewall drops the connection, or the request went to a corporate proxy that cannot reach the server.
+
+**The network reaches the internet only through a corporate proxy.** The proxy honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` of its
+container. A FHIR server on the internet needs `HTTPS_PROXY`. A FHIR server inside the network must then be in `NO_PROXY`, or the request
+goes out to the corporate proxy and fails there. The same holds for an OpenTelemetry collector. A corporate proxy that opens TLS presents
+a certificate of its own authority: give it as `CertificateAuthority` of the upstream server.
+
+**"The TLS certificate is refused".** The reason follows in the same line:
+
+- "not issued by a trusted authority": the server has a certificate of the organization's own authority. Set `CertificateAuthority` to
+  a PEM file with that authority (the root, not the certificate of the server), or `CertificateSha256` for a self-signed one.
+- "is for another host name": write the address in `Upstreams` with the name the certificate is issued for, not with an IP address.
+- "expired or not valid yet": renew the certificate, and check the clock of the host.
+- "is not the one of CertificateSha256": the server got a new certificate. Take the new fingerprint:
+  `openssl s_client -connect host:443 </dev/null | openssl x509 -noout -fingerprint -sha256`
+
+**The browser reports a CORS error.** The answer is 403 with `X-Cors-Proxy-Error: origin-not-allowed`: the origin of the page is not in
+`AllowedOrigins`. It must match exactly, with the scheme and the port (`http://localhost:5173` is not `http://localhost`). The start of
+the log lists the origins the proxy allows. A page opened from a file has the origin `null`.
+
+**The browser blocks the request before it is sent.** A page at `https://` may not call a proxy at `http://` (mixed content): give the
+proxy TLS, see *TLS*. A public page that calls a proxy in a private network may be asked for a permission by the browser.
+
+**The links of an answer lead to the wrong place.** They are built from `PublicAddress`: it must be the address the browser uses, with
+the scheme and the port, also behind a load balancer.
+
+**The links of an answer still lead to the FHIR server.** The server writes its address differently from `Upstreams`: another host
+name, `http` in place of `https`, a port. Look at `Bundle.link` of an answer taken from the server directly and configure the address
+exactly as it stands there.
+
+**502 or 504.** With `X-Cors-Proxy-Error` it is the proxy (`upstream-unreachable`, `upstream-tls`, `upstream-timeout`) and the log has a
+line for it. Without the header it is the FHIR server or a gateway in front of it. For a slow query raise `Timeout`. A load balancer in
+front of the proxy has timeouts and limits of size of its own.
+
+**401 from the FHIR server.** The proxy passes `Authorization` unchanged, so the token is the question. With SMART on FHIR the
+application names the address of the proxy as the audience of the token (`aud`): an authorization server that checks the audience must
+know the address of the proxy as a name of the FHIR server.
+
+**The SMART sign-in does not complete.** The token endpoint needs an upstream of its own, and an authorization endpoint under the address
+of the FHIR server must be in `KeepAddresses`: see *SMART on FHIR*.
+
+**No log files.** The volume at `/app/logs` must be writable by the user of the image (uid 1654). The proxy says so on the standard
+error stream and keeps working.
+
+**"Overriding address(es) 'http://*:8080'" in the log.** Harmless: an endpoint of the section `Kestrel` replaces the default port of
+the image.
 
 ## Capacity
 

@@ -45,6 +45,8 @@ internal sealed class Upstreams : IDisposable
     // In a request: back
     public AddressMap ToUpstream { get; }
 
+    public IReadOnlyCollection<Upstream> All => _byName.Values;
+
     public Upstream? Find(string name) => _byName.GetValueOrDefault(name);
 
     public void Dispose()
