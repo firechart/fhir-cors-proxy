@@ -118,7 +118,8 @@ With it `https://fhir-proxy.clinic.example/main/Patient` is `https://fhir.clinic
 | `Upstreams:<name>:CertificateAuthority` | A PEM file with the authority that issued the certificate of this server. Trusted for this server only. |
 | `Upstreams:<name>:CertificateSha256` | The SHA-256 fingerprint of the certificate of this server, for a self-signed one. Exactly this certificate is accepted; a renewed one needs the new value. |
 | `Upstreams:<name>:Timeout` | The timeout of this server instead of the common one. |
-| `KeepAddresses` | Addresses under an upstream server that stay as they are in an answer: an authorization endpoint the browser opens itself. |
+| `Upstreams:<name>:Redirect` | `true` for a page the browser opens itself, the authorization endpoint of SMART: the proxy sends the browser on to it and forwards nothing. See *SMART on FHIR*. |
+| `KeepAddresses` | Addresses under an upstream server that stay as they are in an answer: a page the browser opens itself. |
 | `Kestrel` | The web server of .NET: [endpoints, the certificate](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/endpoints) and [limits](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/options). |
 | `Serilog` | The log, see *Logs*. |
 
@@ -148,10 +149,28 @@ string out of it.
 
 ### SMART on FHIR
 
-A browser calls the token endpoint of the authorization server as well, so it needs CORS too. Make it an upstream of its own with its exact
-address (`"token": "https://sso.clinic.example/oauth2/token"`): the proxy then replaces that address in `/metadata` and in
-`.well-known/smart-configuration`, and the application posts to the proxy. The authorization endpoint is a page the browser opens itself and
-must stay as it is; when it lies under the address of the FHIR server, list it in `KeepAddresses`.
+A SMART sign-in has three addresses, and each needs its own line in `Upstreams`:
+
+```json
+"Upstreams": {
+  "main":      "https://fhir.clinic.example/fhir",
+  "token":     "https://sso.clinic.example/oauth2/token",
+  "authorize": { "Address": "https://sso.clinic.example/oauth2/authorize", "Redirect": true }
+}
+```
+
+- **The FHIR server.** The proxy replaces the two addresses below in its `/metadata` and `.well-known/smart-configuration`.
+- **The token endpoint.** A browser calls it as well, so it needs CORS too: an upstream of its own with its exact address.
+- **The authorization endpoint**, with `"Redirect": true`. It is a page the browser opens itself, so nothing of it passes through the
+  proxy: the proxy answers with a redirect (302) to the real page. On the way it puts the address of the FHIR server back into the
+  query. The application names the FHIR server as it knows it, by the address of the proxy (the parameter `aud`), and an authorization
+  server that checks this value refuses a sign-in with any other address than its own.
+
+Leave the third line out only where the authorization server does not check `aud`; when its page lies under the address of the FHIR
+server, list it in `KeepAddresses` then, so that it stays as it is.
+
+A launch from an EHR (`iss`) names the FHIR server by its real address, which the application does not know: register the application
+for a standalone sign-in through the proxy.
 
 ## Errors
 
@@ -165,6 +184,7 @@ can read it. An error of the proxy itself is an `OperationOutcome` (JSON, or XML
 | `upstream-unreachable` | 502 | The upstream server cannot be reached or dropped the connection. |
 | `upstream-tls` | 502 | The certificate of the upstream server is refused; the log says why. |
 | `upstream-timeout` | 504 | The upstream server was silent for longer than `Timeout`. |
+| `redirect-only` | 405 | An address with `Redirect` was asked by another method than `GET`. |
 | `proxy-failed` | 500 | A failure inside the proxy; the log has its kind. |
 | `origin-not-allowed` | 403 | The origin is not in `AllowedOrigins`. No CORS headers and no body: the browser reports a CORS error, and nothing is sent to an upstream server. |
 
@@ -342,12 +362,12 @@ exactly as it stands there.
 line for it. Without the header it is the FHIR server or a gateway in front of it. For a slow query raise `Timeout`. A load balancer in
 front of the proxy has timeouts and limits of size of its own.
 
-**401 from the FHIR server.** The proxy passes `Authorization` unchanged, so the token is the question. With SMART on FHIR the
-application names the address of the proxy as the audience of the token (`aud`): an authorization server that checks the audience must
-know the address of the proxy as a name of the FHIR server.
+**401 from the FHIR server.** The proxy passes `Authorization` unchanged, so the token is the question: its scopes, its lifetime, the
+server it was issued for.
 
-**The SMART sign-in does not complete.** The token endpoint needs an upstream of its own, and an authorization endpoint under the address
-of the FHIR server must be in `KeepAddresses`: see *SMART on FHIR*.
+**The SMART sign-in does not complete.** "Bad audience", `invalid_request` or the like on the page of the authorization server: it got
+the address of the proxy as `aud`. Give the authorization endpoint a line with `"Redirect": true`. A CORS error at the exchange of the
+code: the token endpoint needs a line of its own. See *SMART on FHIR*.
 
 **No log files.** The volume at `/app/logs` must be writable by the user of the image (uid 1654). The proxy says so on the standard
 error stream and keeps working.

@@ -216,6 +216,32 @@ public class ForwardingTests
         Assert.That(upstream.Requests.Last().Body, Is.EqualTo("grant_type=authorization_code&redirect_uri=https%3A%2F%2Fapp.test%2F"));
     }
 
+    // SMART: an authorization server that checks the audience refuses the address of the proxy, and the browser opens that page itself
+    [Test]
+    public async Task The_authorization_page_is_a_redirect_with_the_audience_of_the_upstream_server()
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        upstream.Answer = (context, _) => FakeUpstream.JsonAsync(context, $$"""{"authorization_endpoint":"{{upstream.Origin}}/sso/authorize"}""");
+        await using var proxy = new ProxyHost(
+            ProxyHost.Upstream("main", upstream),
+            ("Upstreams:authorize:Address", upstream.Origin + "/sso/authorize"),
+            ("Upstreams:authorize:Redirect", "true"));
+
+        var configuration = await proxy.Client.GetStringAsync(new Uri("/main/.well-known/smart-configuration", UriKind.Relative));
+        var query = $"?response_type=code&redirect_uri={Uri.EscapeDataString("https://app.test/back")}&state=Zq7&aud=";
+        using var page = await proxy.Client.GetAsync(new Uri("/authorize" + query + Uri.EscapeDataString(Main), UriKind.Relative));
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["aud"] = Main });
+        using var posted = await proxy.Client.PostAsync(new Uri("/authorize", UriKind.Relative), form);
+
+        Assert.That(configuration, Is.EqualTo($$"""{"authorization_endpoint":"{{ProxyHost.PublicAddress}}/authorize"}"""));
+        Assert.That(page.StatusCode, Is.EqualTo(HttpStatusCode.Found));
+        Assert.That(page.Headers.Location?.OriginalString, Is.EqualTo(upstream.Origin + "/sso/authorize" + query + Uri.EscapeDataString(upstream.Address)));
+        Assert.That(posted.StatusCode, Is.EqualTo(HttpStatusCode.MethodNotAllowed));
+        Assert.That(posted.Headers.GetValues("X-Cors-Proxy-Error"), Is.EqualTo(new[] { "redirect-only" }));
+        Assert.That(upstream.Requests, Has.Count.EqualTo(1), "only the configuration was asked of the server");
+        Assert.That(proxy.Log.Lines, Has.None.Contains("Zq7"));
+    }
+
     [Test]
     public async Task An_error_of_the_upstream_server_passes_as_it_is()
     {

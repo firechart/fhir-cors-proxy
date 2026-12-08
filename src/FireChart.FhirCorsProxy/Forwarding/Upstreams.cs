@@ -5,7 +5,8 @@ using Yarp.ReverseProxy.Forwarder;
 
 namespace FireChart.FhirCorsProxy.Forwarding;
 
-internal sealed record Upstream(string Name, string Address, HttpMessageInvoker Client, ForwarderRequestConfig Request);
+// Redirect: a page the browser opens itself, the proxy only sends the browser on to it
+internal sealed record Upstream(string Name, string Address, HttpMessageInvoker Client, ForwarderRequestConfig Request, bool Redirect);
 
 // The upstream servers of the configuration, each with a connection pool and a certificate check of its own
 internal sealed class Upstreams : IDisposable
@@ -25,7 +26,7 @@ internal sealed class Upstreams : IDisposable
         var log = logs.CreateLogger<Upstreams>();
         _byName = settings.Upstreams.ToDictionary(
             upstream => upstream.Name,
-            upstream => new Upstream(upstream.Name, upstream.Address, Client(upstream, log), Request(upstream)),
+            upstream => new Upstream(upstream.Name, upstream.Address, Client(upstream, log), Request(upstream), upstream.Redirect),
             StringComparer.OrdinalIgnoreCase);
 
         var toProxy = settings.Upstreams.ToDictionary(upstream => upstream.Address, upstream => settings.PublicAddressOf(upstream.Name));

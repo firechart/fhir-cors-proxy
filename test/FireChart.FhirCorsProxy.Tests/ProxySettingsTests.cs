@@ -56,6 +56,7 @@ public class ProxySettingsTests
     [TestCase("Upstreams:healthz", "https://fhir.clinic.local", "Upstreams:healthz: the name")]
     [TestCase("Upstreams:ma in", "https://fhir.clinic.local", "Upstreams:ma in: the name")]
     [TestCase("Upstreams:main:Timeout", "soon", "Upstreams:main:Timeout")]
+    [TestCase("Upstreams:main:Redirect", "yes", "Upstreams:main:Redirect")]
     [TestCase("Upstreams:main:CertificateSha256", "12345", "Upstreams:main:CertificateSha256")]
     [TestCase("Upstreams:main:CertificateAuthority", "no-such-file.pem", "Upstreams:main:CertificateAuthority")]
     [TestCase("AllowedOrigins:0", "https://*.clinic.org", "is a pattern")]

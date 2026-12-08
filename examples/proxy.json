@@ -36,13 +36,20 @@
     },
 
     // SMART on FHIR: the token endpoint of the authorization server, which a browser calls too
-    "token": "https://sso.clinic.example/oauth2/token"
+    "token": "https://sso.clinic.example/oauth2/token",
+
+    // SMART on FHIR: the authorization page. The browser opens it itself: the proxy only sends the browser on to it,
+    // with the address of the FHIR server in the query in place of its own
+    "authorize": {
+      "Address": "https://sso.clinic.example/oauth2/authorize",
+      "Redirect": true
+    }
   },
 
-  // Addresses under an upstream server that stay as they are in an answer. Needed when the authorization endpoint, a page the
-  // browser opens itself, lies under the address of the FHIR server.
+  // Addresses under an upstream server that stay as they are in an answer: a page the browser opens itself that lies under the
+  // address of the FHIR server and has no line with "Redirect" above.
   "KeepAddresses": [
-    "https://fhir.clinic.example/fhir/oauth/authorize"
+    "https://fhir.clinic.example/fhir/help"
   ],
 
   // TLS on the proxy itself. Leave the section out when a load balancer in front of the proxy has the certificate.

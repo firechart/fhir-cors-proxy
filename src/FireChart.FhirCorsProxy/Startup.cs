@@ -13,7 +13,7 @@ internal static partial class Startup
             return;
         }
 
-        var upstreams = string.Join(", ", settings.Upstreams.Select(upstream => $"{upstream.Name} -> {upstream.Address}"));
+        var upstreams = string.Join(", ", settings.Upstreams.Select(upstream => $"{upstream.Name} -> {upstream.Address}{(upstream.Redirect ? " (redirect)" : "")}"));
         Serving(log, settings.PublicAddress, upstreams);
         if (settings.AllowsAnyOrigin)
         {

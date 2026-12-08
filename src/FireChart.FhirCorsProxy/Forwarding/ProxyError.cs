@@ -16,6 +16,9 @@ internal sealed record ProxyError(int Status, string Code, string IssueCode, str
     public static ProxyError OriginNotAllowed { get; }
         = new(StatusCodes.Status403Forbidden, "origin-not-allowed", "forbidden", "FHIR CORS Proxy: this origin is not allowed.");
 
+    public static ProxyError RedirectOnly { get; }
+        = new(StatusCodes.Status405MethodNotAllowed, "redirect-only", "not-supported", "FHIR CORS Proxy: this address only sends a browser on to a page, by GET.");
+
     public static ProxyError Unreachable(string upstream)
         => new(StatusCodes.Status502BadGateway, "upstream-unreachable", "transient", $"FHIR CORS Proxy: the upstream server '{upstream}' cannot be reached.");
 

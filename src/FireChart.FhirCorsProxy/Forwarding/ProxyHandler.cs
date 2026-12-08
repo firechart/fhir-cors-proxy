@@ -72,6 +72,12 @@ internal sealed partial class ProxyHandler(ProxySettings settings, Upstreams ups
             request.QueryString = new QueryString(upstreams.ToUpstream.Rewrite(request.QueryString.Value!));
         }
 
+        if (upstream.Redirect)
+        {
+            await RedirectAsync(context, upstream);
+            return;
+        }
+
         await RewriteBodyAsync(request, context.RequestAborted);
 
         var error = await forwarder.SendAsync(context, upstream.Address, upstream.Client, upstream.Request, _transformer, context.RequestAborted);
@@ -79,6 +85,21 @@ internal sealed partial class ProxyHandler(ProxySettings settings, Upstreams ups
         {
             await OnErrorAsync(context, upstream, error);
         }
+    }
+
+    // The authorization page of SMART: the browser is sent to the real one, the address of the proxy in the query (aud) put back
+    private static async Task RedirectAsync(HttpContext context, Upstream upstream)
+    {
+        var request = context.Request;
+        if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method))
+        {
+            await ProxyError.RedirectOnly.WriteAsync(context);
+            return;
+        }
+
+        context.Response.StatusCode = StatusCodes.Status302Found;
+        context.Response.Headers.Location = upstream.Address + request.Path.ToUriComponent() + request.QueryString.ToUriComponent();
+        context.Response.Headers.CacheControl = "no-store";
     }
 
     private async Task RewriteBodyAsync(HttpRequest request, CancellationToken cancellation)

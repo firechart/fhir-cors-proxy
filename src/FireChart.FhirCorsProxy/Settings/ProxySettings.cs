@@ -9,7 +9,8 @@ internal sealed record UpstreamSettings(
     string Address,
     X509Certificate2Collection? CertificateAuthority,
     string? CertificateSha256,
-    TimeSpan Timeout);
+    TimeSpan Timeout,
+    bool Redirect);
 
 // The configuration of an installation, read once and checked as a whole
 internal sealed partial class ProxySettings
@@ -19,7 +20,7 @@ internal sealed partial class ProxySettings
 
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
 
-    private static readonly string[] s_upstreamKeys = ["Address", "CertificateAuthority", "CertificateSha256", "Timeout"];
+    private static readonly string[] s_upstreamKeys = ["Address", "CertificateAuthority", "CertificateSha256", "Timeout", "Redirect"];
 
     private ProxySettings(string publicAddress, IReadOnlyList<string> allowedOrigins, IReadOnlyList<UpstreamSettings> upstreams, IReadOnlyList<string> keepAddresses)
     {
@@ -124,7 +125,13 @@ internal sealed partial class ProxySettings
 
         var timeout = Timeout(section["Timeout"], $"{at}:Timeout", errors) ?? commonTimeout;
 
-        return errors.Count == before ? new UpstreamSettings(name, address!, authority, sha256, timeout) : null;
+        var redirect = false;
+        if (section["Redirect"] is { } value && !bool.TryParse(value, out redirect))
+        {
+            errors.Add($"{at}:Redirect: '{value}' is not true or false.");
+        }
+
+        return errors.Count == before ? new UpstreamSettings(name, address!, authority, sha256, timeout, redirect) : null;
     }
 
     private static IEnumerable<string> Values(IConfiguration configuration, string key)
