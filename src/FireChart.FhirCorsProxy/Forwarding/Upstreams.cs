@@ -1,0 +1,71 @@
+using System.Net;
+using FireChart.FhirCorsProxy.Rewriting;
+using FireChart.FhirCorsProxy.Settings;
+using Yarp.ReverseProxy.Forwarder;
+
+namespace FireChart.FhirCorsProxy.Forwarding;
+
+internal sealed record Upstream(string Name, string Address, HttpMessageInvoker Client, ForwarderRequestConfig Request);
+
+// The upstream servers of the configuration, each with a connection pool and a certificate check of its own
+internal sealed class Upstreams : IDisposable
+{
+    // No answer is waited for longer when the timeout is switched off
+    private static readonly TimeSpan s_noTimeout = TimeSpan.FromDays(20);
+
+    private static readonly TimeSpan s_connectTimeout = TimeSpan.FromSeconds(15);
+
+    private readonly Dictionary<string, Upstream> _byName;
+
+    public Upstreams(ProxySettings settings, ILoggerFactory logs)
+    {
+        var log = logs.CreateLogger<Upstreams>();
+        _byName = settings.Upstreams.ToDictionary(
+            upstream => upstream.Name,
+            upstream => new Upstream(upstream.Name, upstream.Address, Client(upstream, log), Request(upstream)),
+            StringComparer.OrdinalIgnoreCase);
+
+        var toProxy = settings.Upstreams.ToDictionary(upstream => upstream.Address, upstream => settings.PublicAddressOf(upstream.Name));
+        ToUpstream = new AddressMap(toProxy.Select(pair => KeyValuePair.Create(pair.Value, pair.Key)));
+
+        foreach (var kept in settings.KeepAddresses)
+        {
+            toProxy.TryAdd(kept, kept);
+        }
+
+        ToProxy = new AddressMap(toProxy);
+    }
+
+    // In a response: the address of an upstream server becomes the address of the proxy
+    public AddressMap ToProxy { get; }
+
+    // In a request: back
+    public AddressMap ToUpstream { get; }
+
+    public Upstream? Find(string name) => _byName.GetValueOrDefault(name);
+
+    public void Dispose()
+    {
+        foreach (var upstream in _byName.Values)
+        {
+            upstream.Client.Dispose();
+        }
+    }
+
+    private static ForwarderRequestConfig Request(UpstreamSettings upstream)
+        => new() { ActivityTimeout = upstream.Timeout == Timeout.InfiniteTimeSpan ? s_noTimeout : upstream.Timeout };
+
+    private static HttpMessageInvoker Client(UpstreamSettings upstream, ILogger log)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            UseCookies = false,
+            ConnectTimeout = s_connectTimeout,
+            EnableMultipleHttp2Connections = true
+        };
+        handler.SslOptions.RemoteCertificateValidationCallback = UpstreamCertificate.Check(upstream, log);
+        return new HttpMessageInvoker(handler, disposeHandler: true);
+    }
+}

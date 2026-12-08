@@ -3,8 +3,7 @@
 A small reverse proxy that lets a web application in a browser read a FHIR® server which does not answer cross-origin requests (CORS). You run
 it yourself, next to your FHIR server. It was written for [FireChart Browser](https://firechart.org) and works with any browser client of FHIR.
 
-> **Status: in development.** There is no release yet. This page describes what the first release does; the configuration reference comes with
-> it.
+> **Status: not released yet.** The code of `main` does what this page says and is covered by its tests; it has not run in an installation.
 
 ## Read this first
 
@@ -32,8 +31,16 @@ it yourself, next to your FHIR server. It was written for [FireChart Browser](ht
 - Passes `Authorization` through unchanged. Cookies are not forwarded.
 - Forwards every HTTP method, reading and writing alike. What a caller may do is decided by the FHIR server.
 
+- Asks the upstream server for an uncompressed answer and compresses it for the client itself.
+- Passes `User-Agent` as the client sent it and names itself in the `Via` header (`1.1 fhir-cors-proxy`) of a request and of an answer.
+
 The address is replaced as a sequence of bytes in a stream. The proxy does not parse FHIR resources, does not know FHIR releases and does not
-hold a whole response in memory. Everything else in a response stays byte for byte as the upstream server sent it.
+hold a whole response in memory. Everything else in a response stays byte for byte as the upstream server sent it. There is no limit of size
+in either direction: the upstream server decides what is too large. (A text body of a request up to 1 MB is rewritten in memory, so that it
+keeps its `Content-Length`, which some servers require; a larger one is streamed.)
+
+An address is replaced only as a whole: `https://fhir.example/fhir` is not found in `https://fhir.example/fhir2`. It is found as it stands,
+with the slashes escaped as JSON allows (`https:\/\/`) and percent-encoded as in a query.
 
 ## What it does not do
 
@@ -49,7 +56,10 @@ hold a whole response in memory. Everything else in a response stays byte for by
   rewritten.
 - The address of the upstream server is replaced wherever it stands, also where it is data (an `Identifier.system` that begins with it). The
   replacement in requests is symmetric, so a search by such a value still finds the record.
-- Only text is rewritten (`json`, `xml`, `html`, `text`). Other content passes unchanged.
+- Only text is rewritten (`json`, `xml`, `html`, `text`, a form). Other content passes unchanged, and so does a text the upstream server
+  compressed although it was asked not to.
+- The address of the upstream server is matched as it is written in the configuration, letter for letter.
+- The path of a request is decoded and encoded again on its way (`%2F` in an id is not kept apart from `/`).
 
 ## Configuration
 
@@ -58,7 +68,72 @@ The image has its defaults in `/app/appsettings.json`; leave that file alone. An
 over the defaults, and an environment variable stands over the file (`Section__Key`, two underscores between the levels). A file that
 cannot be read stops the proxy at the start with a message that names it.
 
-The reference of the settings and examples (`proxy.json`, a compose file) come with the first release.
+A commented example of the file is [`examples/proxy.json`](examples/proxy.json), an installation with Docker Compose
+[`examples/compose.yaml`](examples/compose.yaml). The smallest file that works:
+
+```json
+{
+  "PublicAddress": "https://fhir-proxy.clinic.example",
+  "AllowedOrigins": [ "https://firechart.clinic.example" ],
+  "Upstreams": {
+    "main": "https://fhir.clinic.example/fhir"
+  }
+}
+```
+
+With it `https://fhir-proxy.clinic.example/main/Patient` is `https://fhir.clinic.example/fhir/Patient`, and the application registers
+`https://fhir-proxy.clinic.example/main` as the address of its FHIR server.
+
+| Setting | What it is |
+|---|---|
+| `PublicAddress` | The address the browsers reach the proxy at, also behind a load balancer. It is written into answers in place of the address of the upstream server. Never taken from a request. |
+| `AllowedOrigins` | The origins of the web applications that may use the proxy from a browser (`https://host` or `https://host:port`). No wildcard. A request without an `Origin` header, of a script, is forwarded. |
+| `Timeout` | How long an upstream server may be silent, `hh:mm:ss`. By default `00:05:00`. It counts from the last part of an answer: an answer that keeps coming is not cut. `00:00:00` switches it off. |
+| `Upstreams:<name>` | An upstream server. The name is the first part of the address at the proxy: letters, digits, `.`, `_`, `-`. The value is its address or the settings below. |
+| `Upstreams:<name>:Address` | The base address of the server, `http://` or `https://`. Also one exact address, the token endpoint of an authorization server. |
+| `Upstreams:<name>:CertificateAuthority` | A PEM file with the authority that issued the certificate of this server. Trusted for this server only. |
+| `Upstreams:<name>:CertificateSha256` | The SHA-256 fingerprint of the certificate of this server, for a self-signed one. Exactly this certificate is accepted; a renewed one needs the new value. |
+| `Upstreams:<name>:Timeout` | The timeout of this server instead of the common one. |
+| `KeepAddresses` | Addresses under an upstream server that stay as they are in an answer: an authorization endpoint the browser opens itself. |
+| `Kestrel` | The web server of .NET: [endpoints, the certificate](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/endpoints) and [limits](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/options). |
+| `Serilog` | The log, see *Logs*. |
+
+The certificate of an upstream server is checked always, and there is no setting that switches the check off. Without
+`CertificateAuthority` and `CertificateSha256` it is checked against the root certificates of the image.
+
+An outbound proxy of the network is taken from the environment variables `HTTPS_PROXY` and `NO_PROXY`, as .NET does.
+
+### TLS
+
+The proxy serves TLS itself when `Kestrel` has an endpoint with a certificate (two PEM files, see the example), on a port of your choice;
+restart the container after you replace the certificate. Without it the proxy listens on port 8080 without TLS, for a load balancer or an
+ingress that has the certificate. Whatever stands in front of the proxy writes its own log: switch its request log off or keep the query
+string out of it.
+
+### SMART on FHIR
+
+A browser calls the token endpoint of the authorization server as well, so it needs CORS too. Make it an upstream of its own with its exact
+address (`"token": "https://sso.clinic.example/oauth2/token"`): the proxy then replaces that address in `/metadata` and in
+`.well-known/smart-configuration`, and the application posts to the proxy. The authorization endpoint is a page the browser opens itself and
+must stay as it is; when it lies under the address of the FHIR server, list it in `KeepAddresses`.
+
+## Errors
+
+An error of the upstream server passes as it is: its status, its headers and its body, with the CORS headers added, so that the application
+can read it. An error of the proxy itself is an `OperationOutcome` (JSON, or XML when the request accepts only that) and carries the header
+`X-Cors-Proxy-Error`, which tells it from an error of the upstream server:
+
+| `X-Cors-Proxy-Error` | Status | When |
+|---|---|---|
+| `unknown-upstream` | 404 | No upstream server has the name in the address. |
+| `upstream-unreachable` | 502 | The upstream server cannot be reached or dropped the connection. |
+| `upstream-tls` | 502 | The certificate of the upstream server is refused; the log says why. |
+| `upstream-timeout` | 504 | The upstream server was silent for longer than `Timeout`. |
+| `proxy-failed` | 500 | A failure inside the proxy; the log has its kind. |
+| `origin-not-allowed` | 403 | The origin is not in `AllowedOrigins`. No CORS headers and no body: the browser reports a CORS error, and nothing is sent to an upstream server. |
+
+The text of an error names the upstream server by its name of the configuration, never its address. When an answer breaks off after its
+status went out, the proxy cuts the connection.
 
 ## Logs
 
@@ -119,6 +194,18 @@ docker build -t fhir-cors-proxy .
 A release is a tag of the form `1.2.3`. It publishes the image `ghcr.io/firechart/fhir-cors-proxy` for `linux/amd64` and `linux/arm64`
 with the tags `1.2.3`, `1.2` and `latest` ([`release.yml`](.github/workflows/release.yml)). The image has no shell and runs as a user without
 rights; it listens on port 8080.
+
+The image is signed with [cosign](https://docs.sigstore.dev/cosign/) by the release workflow of this repository, without a key: the
+signature proves that the image was built by that workflow from a tag of this repository. Check it before you run a version:
+
+```sh
+cosign verify ghcr.io/firechart/fhir-cors-proxy:1.2.3 \
+  --certificate-identity-regexp '^https://github\.com/firechart/fhir-cors-proxy/\.github/workflows/release\.yml@refs/tags/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Pin the image by the digest the check prints (`ghcr.io/firechart/fhir-cors-proxy@sha256:...`), so that a tag moved later does not change
+what you run.
 
 ## Security
 

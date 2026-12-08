@@ -23,9 +23,11 @@ internal static class QuietLogging
         // Read when the host is built, from the configuration as it ends up
         builder.Services.AddSingleton<ILoggerProvider>(services =>
         {
-            var settings = WithoutDisabledSinks(services.GetRequiredService<IConfiguration>());
-            var configuration = new LoggerConfiguration().ReadFrom.Configuration(settings);
-            if (!settings.GetSection(Sinks).Exists())
+            var all = services.GetRequiredService<IConfiguration>();
+            var configuration = new LoggerConfiguration().ReadFrom.Configuration(WithoutDisabledSinks(all));
+
+            // Only a configuration that names no sink at all: sinks that are all switched off stay off
+            if (!all.GetSection(Sinks).Exists())
             {
                 configuration.WriteTo.Console(formatProvider: CultureInfo.InvariantCulture);
             }
@@ -67,5 +69,8 @@ internal static class QuietLogging
 
             // It opens a scope with the path of the request around everything a request logs
             options.Rules.Add(new LoggerFilterRule(null, "Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None, null));
+
+            // It logs a failure of an upstream server with the text of the exception. The proxy logs every one itself, by the kind
+            options.Rules.Add(new LoggerFilterRule(null, "Yarp.ReverseProxy.Forwarder", LogLevel.None, null));
         });
 }

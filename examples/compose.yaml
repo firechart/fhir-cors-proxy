@@ -1,0 +1,24 @@
+# An example of an installation. Beside this file:
+#   config/proxy.json   the configuration (see proxy.json of this folder)
+#   certs/              the certificate of the proxy and the authorities of the upstream servers, when they are needed
+#   logs/               the log files; the user of the image (1654) must be able to write there
+services:
+  fhir-cors-proxy:
+    # Pin a version, better its digest: see Releases in the README
+    image: ghcr.io/firechart/fhir-cors-proxy:latest
+    restart: unless-stopped
+    ports:
+      - "8443:8443"   # TLS by the proxy itself (the section Kestrel of proxy.json)
+      # - "8080:8080" # plain HTTP, when a load balancer in front has the certificate
+    volumes:
+      - ./config:/app/config:ro
+      - ./certs:/app/certs:ro
+      - ./logs:/app/logs
+    # The image needs to write nothing but its log
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

@@ -1,0 +1,68 @@
+// An example of config/proxy.json, the file of an installation. Everything here is made up: replace the addresses with yours.
+// Paths are relative to the application (/app in the image). The proxy checks the file at its start and names what is wrong.
+{
+  // The address the browsers reach the proxy at. It is written into every answer in place of the address of the FHIR server,
+  // so it is the public one, also behind a load balancer.
+  "PublicAddress": "https://fhir-proxy.clinic.example",
+
+  // The origins of the web applications that may use the proxy from a browser: scheme, host and port, no path. No wildcard.
+  "AllowedOrigins": [
+    "https://firechart.clinic.example"
+  ],
+
+  // How long an upstream server may be silent (hh:mm:ss). An answer that keeps coming is not cut. 00:00:00 switches it off.
+  "Timeout": "00:05:00",
+
+  // The FHIR servers behind the proxy. The name is the first part of the address:
+  // https://fhir-proxy.clinic.example/main/Patient goes to https://fhir.clinic.example/fhir/Patient
+  "Upstreams": {
+
+    // The short form: a server with a certificate the system trusts
+    "public": "https://hapi.fhir.org/baseR4",
+
+    // A server with a certificate of the organization's own authority (a PEM file)
+    "main": {
+      "Address": "https://fhir.clinic.example/fhir",
+      "CertificateAuthority": "certs/clinic-ca.pem"
+    },
+
+    // A server with a self-signed certificate: its SHA-256 fingerprint, and a timeout of its own
+    //   openssl s_client -connect lab.clinic.example:443 </dev/null | openssl x509 -noout -fingerprint -sha256
+    "lab": {
+      "Address": "https://lab.clinic.example/r4",
+      "CertificateSha256": "3A:5F:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00",
+      "Timeout": "00:15:00"
+    },
+
+    // SMART on FHIR: the token endpoint of the authorization server, which a browser calls too
+    "token": "https://sso.clinic.example/oauth2/token"
+  },
+
+  // Addresses under an upstream server that stay as they are in an answer. Needed when the authorization endpoint, a page the
+  // browser opens itself, lies under the address of the FHIR server.
+  "KeepAddresses": [
+    "https://fhir.clinic.example/fhir/oauth/authorize"
+  ],
+
+  // TLS on the proxy itself. Leave the section out when a load balancer in front of the proxy has the certificate.
+  "Kestrel": {
+    "Endpoints": {
+      "Https": {
+        "Url": "https://*:8443",
+        "Certificate": {
+          "Path": "certs/proxy.pem",
+          "KeyPath": "certs/proxy.key"
+        }
+      }
+    }
+  },
+
+  // The log: 30 days of files instead of 10. See the section Logs of the README for the other sinks.
+  "Serilog": {
+    "WriteTo": {
+      "File": {
+        "Args": { "retainedFileCountLimit": 30 }
+      }
+    }
+  }
+}

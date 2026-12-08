@@ -54,3 +54,6 @@ dotnet_naming_style.pascal.capitalization = pascal_case
 # A test name reads as a sentence
 [test/**.cs]
 dotnet_diagnostic.CA1707.severity = none
+
+# An expected value is written where it is compared
+dotnet_diagnostic.CA1861.severity = none
