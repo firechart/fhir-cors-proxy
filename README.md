@@ -111,6 +111,7 @@ With it `https://fhir-proxy.clinic.example/main/Patient` is `https://fhir.clinic
 | Setting | What it is |
 |---|---|
 | `PublicAddress` | The address the browsers reach the proxy at, also behind a load balancer. It is written into answers in place of the address of the upstream server. Never taken from a request. |
+| `CheckPublicAddress` | `false` switches off the check of `PublicAddress` at the start, for a host that cannot reach its own public address. By default `true`, see *Logs*. |
 | `AllowedOrigins` | The origins of the web applications that may use the proxy from a browser (`https://host` or `https://host:port`), each written whole: no patterns. `"*"` alone allows every origin, see *Every origin* below. A request without an `Origin` header, of a script, is forwarded. |
 | `Timeout` | How long an upstream server may be silent, `hh:mm:ss`. By default `00:05:00`. It counts from the last part of an answer: an answer that keeps coming is not cut. `00:00:00` switches it off. |
 | `Upstreams:<name>` | An upstream server. The name is the first part of the address at the proxy: letters, digits, `.`, `_`, `-`. The value is its address or the settings below. |
@@ -211,6 +212,20 @@ At its start the proxy asks every upstream server once (a `HEAD` of its address,
 Any answer of the server counts as reachable, an error too: the check is about the way to the server and its certificate. The proxy
 starts whatever the check finds, and nothing is checked again later. The request names itself in `User-Agent`
 (`fhir-cors-proxy/<version> (startup check)`), so the log of the FHIR server tells it from a request of a client.
+
+Once it listens, the proxy also asks itself at `PublicAddress` (its health address, three tries, 10 seconds each) and looks for
+itself in the answer:
+
+```text
+[INF] Public address https://fhir-proxy.clinic.example reaches this proxy
+[WRN] Public address https://fhir-proxy.clinic.example is answered (200), but not by this proxy: it leads to another service, or to another instance behind a load balancer. Check PublicAddress and the route to this proxy
+[WRN] Public address https://fhir-proxy.clinic.example cannot be reached from the proxy itself: HttpRequestException < SocketException:HostNotFound. Expected where the host cannot reach its own public address (NAT, split DNS, no way out): then set CheckPublicAddress to false. Else check PublicAddress, its DNS name and its certificate
+```
+
+The proxy knows itself by a random value made at its start, which its health address answers in the header `X-Cors-Proxy-Instance`.
+The check is a hint, never a condition: the proxy runs whatever it finds. A host often cannot reach its own public address although
+the browsers can, and behind a load balancer the answer may come from another instance of the proxy: in both cases the warning is
+expected, and `"CheckPublicAddress": false` switches the check off.
 
 Change where the log goes in `config/proxy.json` (see *Configuration*), or by environment variables for single values:
 
@@ -352,7 +367,16 @@ the log lists the origins the proxy allows. A page opened from a file has the or
 proxy TLS, see *TLS*. A public page that calls a proxy in a private network may be asked for a permission by the browser.
 
 **The links of an answer lead to the wrong place.** They are built from `PublicAddress`: it must be the address the browser uses, with
-the scheme and the port, also behind a load balancer.
+the scheme and the port, also behind a load balancer. The log of the start says whether that address leads back to the proxy.
+
+**"Public address ... is answered, but not by this proxy".** Something else answers there: another service at that name, a page of
+the reverse proxy or of the tunnel, a redirect from `http` to `https` (then `PublicAddress` is the `https` one), or the proxy published
+under a path that `PublicAddress` does not have. With several instances behind a load balancer the answer of another instance says
+the same and is no fault.
+
+**"Public address ... cannot be reached from the proxy itself".** If the browsers reach the proxy, the host cannot reach its own
+public address, which is common: set `"CheckPublicAddress": false`. If they do not, the kind in the message says why, as for an
+upstream server below; a refused certificate is the certificate in front of the proxy.
 
 **The links of an answer still lead to the FHIR server.** The server writes its address differently from `Upstreams`: another host
 name, `http` in place of `https`, a port. Look at `Bundle.link` of an answer taken from the server directly and configure the address

@@ -16,6 +16,8 @@ try
     builder.Services.AddSingleton<ProxyHandler>();
     builder.Services.AddHttpForwarder();
     builder.Services.AddHostedService<UpstreamCheck>();
+    builder.Services.AddSingleton(ProxyInstance.New());
+    builder.Services.AddHostedService<PublicAddressCheck>();
 
     // A body is streamed to the upstream server, which decides what is too large. The section Kestrel of an installation stands over it
     builder.Services.Configure<KestrelServerOptions>(options =>
@@ -38,7 +40,13 @@ try
     Startup.Report(app.Logger, settings);
 
     app.UseResponseCompression();
-    app.MapGet("/" + ProxySettings.HealthPath, () => Results.Text("ok"));
+    var instance = app.Services.GetRequiredService<ProxyInstance>();
+    app.MapGet("/" + ProxySettings.HealthPath, (HttpContext context) =>
+    {
+        // The check of PublicAddress at the start knows this proxy by it
+        context.Response.Headers[ProxyInstance.Header] = instance.Id;
+        return Results.Text("ok");
+    });
     app.Map("/{**path}", app.Services.GetRequiredService<ProxyHandler>().HandleAsync);
 
     await app.RunAsync();

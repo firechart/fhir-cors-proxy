@@ -17,10 +17,17 @@ internal sealed class ProxyHost : IAsyncDisposable
     private readonly WebApplicationFactory<Program> _factory;
 
     public ProxyHost(params (string Key, string Value)[] settings)
+        : this(0, settings)
+    {
+    }
+
+    // port: a port of the computer known before the start, for a test whose PublicAddress is the proxy itself
+    public ProxyHost(int port, params (string Key, string Value)[] settings)
     {
         var values = new Dictionary<string, string?>
         {
             ["PublicAddress"] = PublicAddress,
+            ["CheckPublicAddress"] = "false",
             ["AllowedOrigins:0"] = AllowedOrigin,
             ["Serilog:WriteTo:File:Enabled"] = "false",
             ["Serilog:WriteTo:Console:Enabled"] = "false"
@@ -35,7 +42,14 @@ internal sealed class ProxyHost : IAsyncDisposable
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(values));
             builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(Log));
         });
-        _factory.UseKestrel(0);
+        if (port == 0)
+        {
+            _factory.UseKestrel(0);
+        }
+        else
+        {
+            _factory.UseKestrel(options => options.Listen(System.Net.IPAddress.Loopback, port));
+        }
         _factory.StartServer();
 
         // A client of our own: no redirects followed, no cookies kept, nothing decompressed behind the test

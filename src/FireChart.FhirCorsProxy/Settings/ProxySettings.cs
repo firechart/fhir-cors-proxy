@@ -22,15 +22,20 @@ internal sealed partial class ProxySettings
 
     private static readonly string[] s_upstreamKeys = ["Address", "CertificateAuthority", "CertificateSha256", "Timeout", "Redirect"];
 
-    private ProxySettings(string publicAddress, IReadOnlyList<string> allowedOrigins, IReadOnlyList<UpstreamSettings> upstreams, IReadOnlyList<string> keepAddresses)
+    private ProxySettings(string publicAddress, bool checkPublicAddress, IReadOnlyList<string> allowedOrigins, IReadOnlyList<UpstreamSettings> upstreams,
+                          IReadOnlyList<string> keepAddresses)
     {
         PublicAddress = publicAddress;
+        CheckPublicAddress = checkPublicAddress;
         AllowedOrigins = allowedOrigins;
         Upstreams = upstreams;
         KeepAddresses = keepAddresses;
     }
 
     public string PublicAddress { get; }
+
+    // At the start the proxy asks itself at PublicAddress
+    public bool CheckPublicAddress { get; }
 
     public IReadOnlyList<string> AllowedOrigins { get; }
 
@@ -68,11 +73,17 @@ internal sealed partial class ProxySettings
             errors.Add("PublicAddress: the address the clients reach the proxy at is not set.");
         }
 
+        var checkPublicAddress = true;
+        if (configuration["CheckPublicAddress"] is { } check && !bool.TryParse(check, out checkPublicAddress))
+        {
+            errors.Add($"CheckPublicAddress: '{check}' is not true or false.");
+        }
+
         var origins = Values(configuration, "AllowedOrigins").Select(origin => Origin(origin, errors)).OfType<string>().ToList();
         var keep = Values(configuration, "KeepAddresses").Select(address => Address(address, "KeepAddresses", errors)).OfType<string>().ToList();
 
         return errors.Count == 0
-            ? new ProxySettings(publicAddress, origins, upstreams, keep)
+            ? new ProxySettings(publicAddress, checkPublicAddress, origins, upstreams, keep)
             : throw new ProxySettingsException(errors);
     }
 

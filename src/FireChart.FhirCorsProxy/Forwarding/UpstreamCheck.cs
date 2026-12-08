@@ -60,7 +60,7 @@ internal sealed partial class UpstreamCheck(Upstreams upstreams, ILogger<Upstrea
         }
     }
 
-    private static IEnumerable<Exception> Chain(Exception exception)
+    internal static IEnumerable<Exception> Chain(Exception exception)
     {
         for (var e = exception; e is not null; e = e.InnerException)
         {
@@ -68,7 +68,7 @@ internal sealed partial class UpstreamCheck(Upstreams upstreams, ILogger<Upstrea
         }
     }
 
-    private static string Kind(Exception exception)
+    internal static string Kind(Exception exception)
         => exception is SocketException socket ? $"{nameof(SocketException)}:{socket.SocketErrorCode}" : exception.GetType().Name;
 
     private static string Version()

@@ -5,6 +5,10 @@
   // so it is the public one, also behind a load balancer.
   "PublicAddress": "https://fhir-proxy.clinic.example",
 
+  // At its start the proxy asks itself at PublicAddress and says in the log whether the address leads back to it.
+  // false switches the check off, for a host that cannot reach its own public address.
+  // "CheckPublicAddress": false,
+
   // The origins of the web applications that may use the proxy from a browser: scheme, host and port, no path.
   // "*" allows every origin and is not recommended: see Every origin in the README.
   "AllowedOrigins": [
