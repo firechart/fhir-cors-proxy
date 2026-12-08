@@ -21,6 +21,9 @@ internal sealed partial class ProxySettings
     // The name of the upstream server that answers at the root of the proxy, without a name in the address
     public const string RootUpstream = "/";
 
+    // The capability statement of a FHIR server, the one address of FHIR in small letters: no name beside a server at the root
+    private const string Metadata = "metadata";
+
     private const string SubdomainMark = "://*.";
 
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
@@ -103,6 +106,12 @@ internal sealed partial class ProxySettings
         foreach (var same in upstreams.GroupBy(upstream => upstream.Address, StringComparer.Ordinal).Where(group => group.Count() > 1))
         {
             errors.Add($"Upstreams: {string.Join(", ", same.Select(upstream => $"'{upstream.Name}'"))} have the same address.");
+        }
+
+        if (upstreams.Exists(upstream => upstream.Name == RootUpstream)
+            && upstreams.Find(upstream => upstream.Name.Equals(Metadata, StringComparison.OrdinalIgnoreCase)) is { } hides)
+        {
+            errors.Add($"Upstreams:{hides.Name}: beside a server at the root ('{RootUpstream}') this name hides /{Metadata} of that server. Choose another name.");
         }
 
         var publicAddress = Address(configuration["PublicAddress"], "PublicAddress", errors) ?? "";

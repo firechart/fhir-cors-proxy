@@ -36,6 +36,18 @@ public class ProxySettingsTests
     }
 
     [Test]
+    public void Beside_a_server_at_the_root_no_server_is_named_metadata()
+    {
+        var error = Assert.Throws<ProxySettingsException>(() => Read(
+            ("PublicAddress", "https://p"),
+            ("Upstreams:/", "https://fhir.clinic.local/fhir"),
+            ("Upstreams:Metadata", "https://other.clinic.local")));
+
+        Assert.That(error!.Message, Does.Contain("Upstreams:Metadata: beside a server at the root"));
+        Assert.DoesNotThrow(() => Read(("PublicAddress", "https://p"), ("Upstreams:metadata", "https://other.clinic.local")));
+    }
+
+    [Test]
     public void A_star_allows_every_origin()
     {
         var settings = Read(("PublicAddress", "https://p"), ("AllowedOrigins:0", "https://app.clinic.org"), ("AllowedOrigins:1", "*"));

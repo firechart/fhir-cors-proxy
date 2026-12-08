@@ -147,7 +147,8 @@ With it `https://fhir-proxy.clinic.example/Patient` is `https://fhir.clinic.exam
 The other servers keep their names, and a name is looked for first: `/token` above is the token endpoint, and `/healthz` is the health
 address of the proxy. An address of the FHIR server that begins with such a name cannot be reached through the proxy, so choose names the
 server does not use. The types of FHIR begin with a capital letter, an operation with `$` and a parameter of the system with `_`, so a name
-in small letters is safe with a server that serves FHIR alone at its address.
+in small letters is safe with a server that serves FHIR alone at its address. The one exception is `metadata`, the capability statement:
+the proxy does not start with a server named so beside a server at the root.
 
 With a server at the root the proxy never answers `unknown-upstream`: an address without a name it knows goes to that server.
 
