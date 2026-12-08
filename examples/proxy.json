@@ -5,7 +5,8 @@
   // so it is the public one, also behind a load balancer.
   "PublicAddress": "https://fhir-proxy.clinic.example",
 
-  // The origins of the web applications that may use the proxy from a browser: scheme, host and port, no path. No wildcard.
+  // The origins of the web applications that may use the proxy from a browser: scheme, host and port, no path.
+  // "*" allows every origin and is not recommended: see Every origin in the README.
   "AllowedOrigins": [
     "https://firechart.clinic.example"
   ],
@@ -57,11 +58,16 @@
     }
   },
 
-  // The log: 30 days of files instead of 10. See the section Logs of the README for the other sinks.
+  // The log: 30 days of files instead of 10, and a copy for an OpenTelemetry collector (off unless "Enabled" is true).
+  // See the section Logs of the README.
   "Serilog": {
     "WriteTo": {
       "File": {
         "Args": { "retainedFileCountLimit": 30 }
+      },
+      "OpenTelemetry": {
+        "Enabled": true,
+        "Args": { "endpoint": "http://collector.clinic.example:4318" }
       }
     }
   }

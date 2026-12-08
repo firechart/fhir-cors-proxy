@@ -66,6 +66,23 @@ public class CorsTests
         Assert.That(upstream.Requests, Is.Empty);
     }
 
+    // Supported and not recommended: the origin of the request is named in the answer, never "*" itself
+    [Test]
+    public async Task With_a_star_any_origin_may_read_the_answer_and_the_log_warns()
+    {
+        await using var upstream = await FakeUpstream.StartAsync();
+        await using var proxy = new ProxyHost(ProxyHost.Upstream("main", upstream), ("AllowedOrigins:0", "*"));
+
+        using var response = await SendAsync(proxy, HttpMethod.Get, "https://anywhere.test");
+        using var preflight = await SendAsync(proxy, HttpMethod.Options, "https://anywhere.test", ("Access-Control-Request-Method", "GET"));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(response.Headers.GetValues("Access-Control-Allow-Origin"), Is.EqualTo(new[] { "https://anywhere.test" }));
+        Assert.That(response.Headers.Vary, Does.Contain("Origin"));
+        Assert.That(preflight.Headers.GetValues("Access-Control-Allow-Origin"), Is.EqualTo(new[] { "https://anywhere.test" }));
+        Assert.That(proxy.Log.Lines, Has.Some.Contains("Every origin is allowed"));
+    }
+
     // A script of the organization, not a browser
     [Test]
     public async Task A_request_without_an_origin_is_forwarded()

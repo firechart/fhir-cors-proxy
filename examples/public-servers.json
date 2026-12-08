@@ -1,0 +1,32 @@
+// A configuration to try the proxy with: three public FHIR test servers with synthetic data. Not for an installation.
+// These servers answer cross-origin requests themselves, so nothing needs the proxy to read them: they only show how it works.
+// They belong to their owners, may be slow, reset or moved, and are not for real patient data.
+{
+  // Where you reach the proxy on your own machine
+  "PublicAddress": "http://localhost:8080",
+
+  // The origins of the web applications you try it from, with their ports. curl and other scripts need none.
+  // [ "*" ] allows every origin: fine for these test servers on your own machine, not for an installation.
+  "AllowedOrigins": [
+    "http://localhost:3000",
+    "http://localhost:5173"
+  ],
+
+  "Upstreams": {
+    // http://localhost:8080/hapi/Patient
+    "hapi": "https://hapi.fhir.org/baseR4",
+
+    // http://localhost:8080/smart/Patient
+    "smart": "https://r4.smarthealthit.org",
+
+    // http://localhost:8080/firely/Patient
+    "firely": "https://server.fire.ly/r4"
+  },
+
+  // Nothing to keep after a try
+  "Serilog": {
+    "WriteTo": {
+      "File": { "Enabled": false }
+    }
+  }
+}

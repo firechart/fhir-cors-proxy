@@ -26,5 +26,5 @@ Before you send it:
 ## What the project will not take
 
 - Parsing of FHIR resources or anything that depends on a FHIR release.
-- A target taken from the request (`?url=`), a wildcard origin, caching, storage.
+- A target taken from the request (`?url=`), caching, storage.
 - Logging of requests or responses, also behind a switch.

@@ -34,6 +34,15 @@ public class ProxySettingsTests
     }
 
     [Test]
+    public void A_star_allows_every_origin()
+    {
+        var settings = Read(("PublicAddress", "https://p"), ("AllowedOrigins:0", "https://app.clinic.org"), ("AllowedOrigins:1", "*"));
+
+        Assert.That(settings.AllowsAnyOrigin, Is.True);
+        Assert.That(settings.Allows("https://other.clinic.org"), Is.True);
+    }
+
+    [Test]
     public void Without_a_setting_the_timeout_is_five_minutes()
         => Assert.That(Read(("PublicAddress", "https://p"), ("Upstreams:main", "https://f")).Upstreams[0].Timeout, Is.EqualTo(TimeSpan.FromMinutes(5)));
 
@@ -49,7 +58,7 @@ public class ProxySettingsTests
     [TestCase("Upstreams:main:Timeout", "soon", "Upstreams:main:Timeout")]
     [TestCase("Upstreams:main:CertificateSha256", "12345", "Upstreams:main:CertificateSha256")]
     [TestCase("Upstreams:main:CertificateAuthority", "no-such-file.pem", "Upstreams:main:CertificateAuthority")]
-    [TestCase("AllowedOrigins:0", "*", "wildcard")]
+    [TestCase("AllowedOrigins:0", "https://*.clinic.org", "is a pattern")]
     [TestCase("AllowedOrigins:0", "https://app.clinic.org/path", "AllowedOrigins")]
     [TestCase("Timeout", "-00:00:01", "Timeout")]
     [TestCase("KeepAddresses:0", "/oauth/authorize", "KeepAddresses")]

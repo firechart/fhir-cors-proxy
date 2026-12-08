@@ -15,6 +15,7 @@ internal sealed record UpstreamSettings(
 internal sealed partial class ProxySettings
 {
     public const string HealthPath = "healthz";
+    public const string AnyOrigin = "*";
 
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
 
@@ -37,7 +38,10 @@ internal sealed partial class ProxySettings
     // Addresses under an upstream that stay as they are in a response
     public IReadOnlyList<string> KeepAddresses { get; }
 
-    public bool Allows(string origin) => AllowedOrigins.Contains(origin.TrimEnd('/'), StringComparer.OrdinalIgnoreCase);
+    // "*" in the list: a page of any site may use the proxy
+    public bool AllowsAnyOrigin => AllowedOrigins.Contains(AnyOrigin);
+
+    public bool Allows(string origin) => AllowsAnyOrigin || AllowedOrigins.Contains(origin.TrimEnd('/'), StringComparer.OrdinalIgnoreCase);
 
     public string PublicAddressOf(string upstream) => $"{PublicAddress}/{upstream}";
 
@@ -146,13 +150,18 @@ internal sealed partial class ProxySettings
 
     private static string? Origin(string value, List<string> errors)
     {
-        if (value == "*")
+        if (value == AnyOrigin)
         {
-            errors.Add("AllowedOrigins: a wildcard origin is not supported, list the origins of the applications.");
-            return null;
+            return value;
         }
 
         var origin = value.TrimEnd('/');
+        if (origin.Contains('*', StringComparison.Ordinal))
+        {
+            errors.Add($"AllowedOrigins: '{value}' is a pattern. An origin is written whole, and '*' alone allows every origin.");
+            return null;
+        }
+
         if (origin != "null" && (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.AbsolutePath != "/" || uri.Query.Length > 0))
         {
             errors.Add($"AllowedOrigins: '{value}' is not an origin of the form https://host or https://host:port.");

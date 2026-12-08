@@ -15,7 +15,11 @@ internal static partial class Startup
 
         var upstreams = string.Join(", ", settings.Upstreams.Select(upstream => $"{upstream.Name} -> {upstream.Address}"));
         Serving(log, settings.PublicAddress, upstreams);
-        if (settings.AllowedOrigins.Count == 0)
+        if (settings.AllowsAnyOrigin)
+        {
+            AnyOrigin(log);
+        }
+        else if (settings.AllowedOrigins.Count == 0)
         {
             NoOrigins(log);
         }
@@ -53,6 +57,9 @@ internal static partial class Startup
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Allowed origins: {Origins}")]
     private static partial void Origins(ILogger log, string origins);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Every origin is allowed (AllowedOrigins has '*'): a page of any site opened in a browser that reaches the proxy can use it. List the origins of the applications instead")]
+    private static partial void AnyOrigin(ILogger log);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No origin is allowed (AllowedOrigins): no page in a browser can use the proxy")]
     private static partial void NoOrigins(ILogger log);

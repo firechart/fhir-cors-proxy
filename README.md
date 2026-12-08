@@ -24,7 +24,7 @@ it yourself, next to your FHIR server. It was written for [FireChart Browser](ht
 ## What it does
 
 - Forwards requests to a fixed list of upstream servers from its configuration. There is no way to name a target in a request.
-- Answers the preflight request and adds the CORS headers for the origins listed in its configuration. A wildcard origin is not supported.
+- Answers the preflight request and adds the CORS headers for the origins listed in its configuration.
 - Rewrites addresses. The address of the upstream server in a response (the links of a `Bundle`, `fullUrl`, references, `Location`,
   `Content-Location`) becomes the address of the proxy, and the address of the proxy in a request becomes the address of the upstream server.
   The client keeps talking to the proxy when it follows a link of a response.
@@ -61,6 +61,33 @@ with the slashes escaped as JSON allows (`https:\/\/`) and percent-encoded as in
 - The address of the upstream server is matched as it is written in the configuration, letter for letter.
 - The path of a request is decoded and encoded again on its way (`%2F` in an id is not kept apart from `/`).
 
+## Try it
+
+[`examples/public-servers.json`](examples/public-servers.json) puts three public FHIR test servers with synthetic data behind the proxy:
+HAPI FHIR (`hapi`), SMART Health IT (`smart`) and Firely Server (`firely`). They answer cross-origin requests themselves and need no
+proxy; they are there to show what it does. The image itself knows no server: without a configuration the proxy forwards nothing.
+
+Until the first release build the image yourself (`docker build -t fhir-cors-proxy .`), afterwards take
+`ghcr.io/firechart/fhir-cors-proxy`. From the folder of the repository:
+
+```sh
+docker run --rm -p 8080:8080 -v "$PWD/examples/public-servers.json:/app/config/proxy.json:ro" fhir-cors-proxy
+```
+
+```sh
+# a search through the proxy: every address of the answer starts with http://localhost:8080/hapi
+curl "http://localhost:8080/hapi/Patient?_count=2"
+
+# what a browser asks before a request with a token, and what the proxy answers
+curl -i -X OPTIONS "http://localhost:8080/smart/Patient"   -H "Origin: http://localhost:3000"   -H "Access-Control-Request-Method: GET"   -H "Access-Control-Request-Headers: authorization"
+
+# an error of the proxy itself: no such server
+curl -i "http://localhost:8080/nowhere/Patient"
+```
+
+In an application register `http://localhost:8080/hapi` as the address of a FHIR server, and put the origin of the application into
+`AllowedOrigins` of the file.
+
 ## Configuration
 
 The image has its defaults in `/app/appsettings.json`; leave that file alone. An installation writes only what differs into
@@ -87,7 +114,7 @@ With it `https://fhir-proxy.clinic.example/main/Patient` is `https://fhir.clinic
 | Setting | What it is |
 |---|---|
 | `PublicAddress` | The address the browsers reach the proxy at, also behind a load balancer. It is written into answers in place of the address of the upstream server. Never taken from a request. |
-| `AllowedOrigins` | The origins of the web applications that may use the proxy from a browser (`https://host` or `https://host:port`). No wildcard. A request without an `Origin` header, of a script, is forwarded. |
+| `AllowedOrigins` | The origins of the web applications that may use the proxy from a browser (`https://host` or `https://host:port`), each written whole: no patterns. `"*"` alone allows every origin, see *Every origin* below. A request without an `Origin` header, of a script, is forwarded. |
 | `Timeout` | How long an upstream server may be silent, `hh:mm:ss`. By default `00:05:00`. It counts from the last part of an answer: an answer that keeps coming is not cut. `00:00:00` switches it off. |
 | `Upstreams:<name>` | An upstream server. The name is the first part of the address at the proxy: letters, digits, `.`, `_`, `-`. The value is its address or the settings below. |
 | `Upstreams:<name>:Address` | The base address of the server, `http://` or `https://`. Also one exact address, the token endpoint of an authorization server. |
@@ -102,6 +129,18 @@ The certificate of an upstream server is checked always, and there is no setting
 `CertificateAuthority` and `CertificateSha256` it is checked against the root certificates of the image.
 
 An outbound proxy of the network is taken from the environment variables `HTTPS_PROXY` and `NO_PROXY`, as .NET does.
+
+### Every origin
+
+> **Supported and not recommended.** `"AllowedOrigins": [ "*" ]` lets a page of any site use the proxy from a browser.
+
+The proxy passes the `Authorization` header and stands inside your network. With `"*"` any page a person of the organization opens in a
+browser that reaches the proxy, a page of a stranger too, can call the FHIR servers behind it: everything of a server that asks for no
+token, and with a token whatever that page has got hold of. The list of origins is the only thing between such a page and the proxy.
+
+Use it for a stand with synthetic data, or where the proxy is reached by nobody but the developers. For patient data list the origins of
+the applications. The proxy writes a warning into its log at every start while `"*"` is set, and it answers with the origin of the
+request, never with `*` itself.
 
 ### TLS
 
@@ -149,25 +188,40 @@ Change it in `config/proxy.json` (see *Configuration*), or by environment variab
 # 30 days of files
 Serilog__WriteTo__File__Args__retainedFileCountLimit=30
 
-# send the log to an OpenTelemetry collector (OTLP over HTTP)
-Serilog__WriteTo__OpenTelemetry__Name=OpenTelemetry
-Serilog__WriteTo__OpenTelemetry__Args__endpoint=http://collector:4318
-Serilog__WriteTo__OpenTelemetry__Args__protocol=HttpProtobuf
-Serilog__WriteTo__OpenTelemetry__Args__resourceAttributes__service.name=fhir-cors-proxy
+# no files
+Serilog__WriteTo__File__Enabled=false
 ```
 
-The same in `config/proxy.json`:
+### OpenTelemetry
+
+The proxy can send its log to an OpenTelemetry collector by OTLP
+([Serilog.Sinks.OpenTelemetry](https://github.com/serilog/serilog-sinks-opentelemetry)). It is switched off out of the box. The log is
+all it sends: the same records as the console and the files, so nothing of a request. There are no traces and no metrics, since a trace
+of a request would hold its address.
+
+Switch it on and name the collector:
+
+```sh
+Serilog__WriteTo__OpenTelemetry__Enabled=true
+Serilog__WriteTo__OpenTelemetry__Args__endpoint=http://collector:4318
+```
+
+The same in `config/proxy.json`, with what else can be set:
 
 ```json
 {
   "Serilog": {
     "WriteTo": {
       "OpenTelemetry": {
-        "Name": "OpenTelemetry",
+        "Enabled": true,
         "Args": {
-          "endpoint": "http://collector:4318",
+          "endpoint": "https://collector.clinic.example:4318",
           "protocol": "HttpProtobuf",
-          "resourceAttributes": { "service.name": "fhir-cors-proxy" }
+          "headers": { "Authorization": "Bearer <token of the collector>" },
+          "resourceAttributes": {
+            "service.name": "fhir-cors-proxy",
+            "deployment.environment": "production"
+          }
         }
       }
     }
@@ -175,7 +229,54 @@ The same in `config/proxy.json`:
 }
 ```
 
-A sink is switched off by `"Enabled": false` in its block (`Serilog__WriteTo__File__Enabled=false`). The levels of the section (`MinimumLevel`) can make the log quieter and cannot
+| Setting of `Args` | What it is |
+|---|---|
+| `endpoint` | The address of the collector. By default `http://localhost:4318`. With `HttpProtobuf` the proxy posts to `/v1/logs` under it. |
+| `protocol` | `HttpProtobuf` (by default, the port 4318 of a collector) or `Grpc` (the port 4317). |
+| `headers` | Headers of every export, for a collector that asks for a token. Keep such a file readable by the proxy only. |
+| `resourceAttributes` | What the records are found by in the backend. `service.name` is `fhir-cors-proxy` by default; give each instance its own when there are several. |
+
+#### gRPC
+
+The other protocol of OTLP. Set `protocol` to `Grpc` and point `endpoint` at the gRPC port of the collector, 4317 by default:
+
+```sh
+Serilog__WriteTo__OpenTelemetry__Enabled=true
+Serilog__WriteTo__OpenTelemetry__Args__protocol=Grpc
+Serilog__WriteTo__OpenTelemetry__Args__endpoint=http://collector:4317
+```
+
+```json
+{
+  "Serilog": {
+    "WriteTo": {
+      "OpenTelemetry": {
+        "Enabled": true,
+        "Args": {
+          "protocol": "Grpc",
+          "endpoint": "http://collector:4317"
+        }
+      }
+    }
+  }
+}
+```
+
+The address is the collector alone, without a path. `http://` is gRPC without TLS (HTTP/2 in clear text), for a collector in the same
+network; `https://` is gRPC over TLS. `headers` and `resourceAttributes` work as with `HttpProtobuf`. Take `HttpProtobuf` when something
+between the proxy and the collector (a load balancer, an ingress) does not pass HTTP/2.
+
+#### The certificate of the collector
+
+The certificate of a collector at `https://` is checked against the root certificates of the container. The settings
+`CertificateAuthority` and `CertificateSha256` are for upstream servers only: for a collector with a certificate of the organization's
+own authority give the container a file with all the roots it needs (`SSL_CERT_FILE`, it replaces the roots of the image), or keep the
+collector on `http://` inside the network.
+
+The records are sent in batches every few seconds, and the last ones when the proxy stops. A collector that does not answer costs the
+records of that time: they are not kept for later, and the console and the files have them.
+
+A sink is switched off by `"Enabled": false` in its block. The levels of the section (`MinimumLevel`) can make the log quieter and cannot
 make it log requests: the messages of the web server and of the forwarder below a warning are dropped before any sink sees them. A sink that
 fails (a folder without rights, a collector that does not answer) says so on the standard error stream and the proxy keeps working.
 
