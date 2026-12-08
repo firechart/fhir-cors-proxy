@@ -56,7 +56,9 @@ with the slashes escaped as JSON allows (`https:\/\/`) and percent-encoded as in
   replacement in requests is symmetric, so a search by such a value still finds the record.
 - Only text is rewritten (`json`, `xml`, `html`, `text`, a form). Other content passes unchanged, and so does a text the upstream server
   compressed although it was asked not to.
-- The address of the upstream server is matched as it is written in the configuration, letter for letter.
+- The address of the upstream server is matched as it is written in the configuration, letter for letter: another case of a letter or
+  another name of the same host is another address. The default port alone is free: `https://host:443/fhir` and `https://host/fhir`
+  (`http://host:80` and `http://host`) are one address, for an upstream server and for `PublicAddress`.
 - The path of a request is decoded and encoded again on its way (`%2F` in an id is not kept apart from `/`).
 
 ## Try it

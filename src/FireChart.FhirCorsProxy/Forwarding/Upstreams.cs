@@ -29,10 +29,26 @@ internal sealed class Upstreams : IDisposable
             upstream => new Upstream(upstream.Name, upstream.Address, Client(upstream, log), Request(upstream), upstream.Redirect),
             StringComparer.OrdinalIgnoreCase);
 
-        var toProxy = settings.Upstreams.ToDictionary(upstream => upstream.Address, upstream => settings.PublicAddressOf(upstream.Name));
-        ToUpstream = new AddressMap(toProxy.Select(pair => KeyValuePair.Create(pair.Value, pair.Key)));
+        // An address is known with the default port of its scheme and without it, whichever way the configuration writes it
+        var toProxy = new Dictionary<string, string>(StringComparer.Ordinal);
+        var toUpstream = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var upstream in settings.Upstreams)
+        {
+            var atProxy = settings.PublicAddressOf(upstream.Name);
+            foreach (var written in DefaultPort.Forms(upstream.Address))
+            {
+                toProxy.TryAdd(written, atProxy);
+            }
 
-        foreach (var kept in settings.KeepAddresses)
+            foreach (var written in DefaultPort.Forms(atProxy))
+            {
+                toUpstream.TryAdd(written, upstream.Address);
+            }
+        }
+
+        ToUpstream = new AddressMap(toUpstream);
+
+        foreach (var kept in settings.KeepAddresses.SelectMany(DefaultPort.Forms))
         {
             toProxy.TryAdd(kept, kept);
         }
