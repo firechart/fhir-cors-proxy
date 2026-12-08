@@ -114,7 +114,7 @@ With it `https://fhir-proxy.clinic.example/main/Patient` is `https://fhir.clinic
 | `CheckPublicAddress` | `false` switches off the check of `PublicAddress` at the start, for a host that cannot reach its own public address. By default `true`, see *Logs*. |
 | `AllowedOrigins` | The origins of the web applications that may use the proxy from a browser (`https://host` or `https://host:port`), each written whole. `https://*.clinic.example` allows the subdomains of a domain, see *The subdomains of a domain* below. `"*"` alone allows every origin, see *Every origin* below. A request without an `Origin` header, of a script, is forwarded. |
 | `Timeout` | How long an upstream server may be silent, `hh:mm:ss`. By default `00:05:00`. It counts from the last part of an answer: an answer that keeps coming is not cut. `00:00:00` switches it off. |
-| `Upstreams:<name>` | An upstream server. The name is the first part of the address at the proxy: letters, digits, `.`, `_`, `-`. The value is its address or the settings below. |
+| `Upstreams:<name>` | An upstream server. The name is the first part of the address at the proxy: letters, digits, `.`, `_`, `-`. The value is its address or the settings below. The name `/` is the server at the root of the proxy, see *One server at the root* below. |
 | `Upstreams:<name>:Address` | The base address of the server, `http://` or `https://`. Also one exact address, the token endpoint of an authorization server. |
 | `Upstreams:<name>:CertificateAuthority` | A PEM file with the authority that issued the certificate of this server. Trusted for this server only. |
 | `Upstreams:<name>:CertificateSha256` | The SHA-256 fingerprint of the certificate of this server, for a self-signed one. Exactly this certificate is accepted; a renewed one needs the new value. |
@@ -129,6 +129,27 @@ The certificate of an upstream server is checked always, and there is no setting
 
 An outbound proxy of the network is taken from the environment variables `HTTPS_PROXY` and `NO_PROXY`, as .NET does: see *An outbound
 proxy* below.
+
+### One server at the root
+
+An upstream server named `/` answers at the address of the proxy itself, without a name in the address:
+
+```json
+"Upstreams": {
+  "/": "https://fhir.clinic.example/fhir",
+  "token": "https://sso.clinic.example/oauth2/token"
+}
+```
+
+With it `https://fhir-proxy.clinic.example/Patient` is `https://fhir.clinic.example/fhir/Patient`, and the application registers
+`https://fhir-proxy.clinic.example` as the address of its FHIR server. It takes the same settings as any other server.
+
+The other servers keep their names, and a name is looked for first: `/token` above is the token endpoint, and `/healthz` is the health
+address of the proxy. An address of the FHIR server that begins with such a name cannot be reached through the proxy, so choose names the
+server does not use. The types of FHIR begin with a capital letter, an operation with `$` and a parameter of the system with `_`, so a name
+in small letters is safe with a server that serves FHIR alone at its address.
+
+With a server at the root the proxy never answers `unknown-upstream`: an address without a name it knows goes to that server.
 
 ### The subdomains of a domain
 
@@ -273,7 +294,7 @@ can read it. An error of the proxy itself is an `OperationOutcome` (JSON, or XML
 
 | `X-Cors-Proxy-Error` | Status | When |
 |---|---|---|
-| `unknown-upstream` | 404 | No upstream server has the name in the address. |
+| `unknown-upstream` | 404 | No upstream server has the name in the address, and none is at the root. |
 | `upstream-unreachable` | 502 | The upstream server cannot be reached or dropped the connection. |
 | `upstream-tls` | 502 | The certificate of the upstream server is refused; the log says why. |
 | `upstream-timeout` | 504 | The upstream server was silent for longer than `Timeout`. |
@@ -537,6 +558,13 @@ cosign verify ghcr.io/firechart/fhir-cors-proxy:1.2.3 \
 
 Pin the image by the digest the check prints (`ghcr.io/firechart/fhir-cors-proxy@sha256:...`), so that a tag moved later does not change
 what you run.
+
+## Standards
+
+The proxy is an intermediary in the sense of the HL7 implementation guide
+[Hybrid / Intermediary Exchange](https://hl7.org/fhir/us/exchange-routing/STU1/index.html), which describes a server that stands in front
+of a FHIR server, forwards the requests of a client and rewrites the addresses of that server in what comes back. The proxy does that part
+of the guide and claims no conformance to it.
 
 ## Security
 

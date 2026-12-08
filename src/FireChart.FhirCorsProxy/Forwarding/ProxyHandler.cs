@@ -58,15 +58,23 @@ internal sealed partial class ProxyHandler(ProxySettings settings, Upstreams ups
 
         var name = request.Path.Value?.Split('/', 3, StringSplitOptions.None).ElementAtOrDefault(1) ?? "";
         var upstream = upstreams.Find(name);
-        if (upstream is null)
+        if (upstream is not null)
+        {
+            request.Path.StartsWithSegments("/" + name, StringComparison.OrdinalIgnoreCase, out var matched, out var rest);
+            request.PathBase = request.PathBase.Add(matched);
+            request.Path = rest;
+        }
+        else if (upstreams.Root is { } root)
+        {
+            // No name in the address: the whole path is of the server at the root
+            upstream = root;
+        }
+        else
         {
             await ProxyError.UnknownUpstream.WriteAsync(context);
             return;
         }
 
-        request.Path.StartsWithSegments("/" + name, StringComparison.OrdinalIgnoreCase, out var matched, out var rest);
-        request.PathBase = request.PathBase.Add(matched);
-        request.Path = rest;
         if (request.QueryString.HasValue)
         {
             request.QueryString = new QueryString(upstreams.ToUpstream.Rewrite(request.QueryString.Value!));

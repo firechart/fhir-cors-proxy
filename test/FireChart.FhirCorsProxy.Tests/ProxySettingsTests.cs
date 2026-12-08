@@ -15,6 +15,7 @@ public class ProxySettingsTests
             ("Timeout", "00:10:00"),
             ("Upstreams:main:Address", "https://fhir.clinic.local/fhir/"),
             ("Upstreams:lab", "http://lab.clinic.local/r4"),
+            ("Upstreams:/", "https://root.clinic.local/fhir"),
             ("Upstreams:lab-slow:Address", "http://slow.clinic.local"),
             ("Upstreams:lab-slow:Timeout", "00:00:00"),
             ("Upstreams:pinned:Address", "https://pinned.clinic.local"),
@@ -22,6 +23,7 @@ public class ProxySettingsTests
 
         Assert.That(settings.PublicAddress, Is.EqualTo("https://proxy.clinic.org"));
         Assert.That(settings.PublicAddressOf("main"), Is.EqualTo("https://proxy.clinic.org/main"));
+        Assert.That(settings.PublicAddressOf("/"), Is.EqualTo("https://proxy.clinic.org"));
         Assert.That(settings.Allows("https://APP.clinic.org"), Is.True);
         Assert.That(settings.Allows("https://other.clinic.org"), Is.False);
 

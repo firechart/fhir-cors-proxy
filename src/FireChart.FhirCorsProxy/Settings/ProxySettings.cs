@@ -18,6 +18,9 @@ internal sealed partial class ProxySettings
     public const string HealthPath = "healthz";
     public const string AnyOrigin = "*";
 
+    // The name of the upstream server that answers at the root of the proxy, without a name in the address
+    public const string RootUpstream = "/";
+
     private const string SubdomainMark = "://*.";
 
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
@@ -84,7 +87,7 @@ internal sealed partial class ProxySettings
         return true;
     }
 
-    public string PublicAddressOf(string upstream) => $"{PublicAddress}/{upstream}";
+    public string PublicAddressOf(string upstream) => upstream == RootUpstream ? PublicAddress : $"{PublicAddress}/{upstream}";
 
     public static ProxySettings Read(IConfiguration configuration, string contentRoot)
     {
@@ -128,9 +131,10 @@ internal sealed partial class ProxySettings
         var at = $"Upstreams:{name}";
         var before = errors.Count;
 
-        if (!UpstreamName().IsMatch(name) || name.Equals(HealthPath, StringComparison.OrdinalIgnoreCase))
+        if (name != RootUpstream && (!UpstreamName().IsMatch(name) || name.Equals(HealthPath, StringComparison.OrdinalIgnoreCase)))
         {
-            errors.Add($"{at}: the name of an upstream is letters, digits, '.', '_' and '-', and is not '{HealthPath}'.");
+            errors.Add($"{at}: the name of an upstream is letters, digits, '.', '_' and '-', and is not '{HealthPath}'. "
+                + $"'{RootUpstream}' is the server at the root of the proxy.");
         }
 
         // "main": "https://..." is the short form of "main": { "Address": "https://..." }

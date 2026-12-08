@@ -48,7 +48,10 @@ internal sealed class Upstreams : IDisposable
 
     public IReadOnlyCollection<Upstream> All => _byName.Values;
 
-    public Upstream? Find(string name) => _byName.GetValueOrDefault(name);
+    // The server that answers where the first part of an address is no name of another one
+    public Upstream? Root => _byName.GetValueOrDefault(ProxySettings.RootUpstream);
+
+    public Upstream? Find(string name) => name == ProxySettings.RootUpstream ? null : _byName.GetValueOrDefault(name);
 
     public void Dispose()
     {

@@ -21,6 +21,7 @@
 
   // The FHIR servers behind the proxy. The name is the first part of the address:
   // https://fhir-proxy.clinic.example/main/Patient goes to https://fhir.clinic.example/fhir/Patient
+  // The name "/" is the server at the root of the proxy, without a name in the address: see One server at the root in the README.
   "Upstreams": {
 
     // The short form: a server with a certificate the system trusts

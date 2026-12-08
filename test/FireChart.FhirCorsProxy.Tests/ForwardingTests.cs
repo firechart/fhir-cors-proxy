@@ -35,6 +35,30 @@ public class ForwardingTests
         Assert.That(upstream.Requests.Single().PathAndQuery, Is.EqualTo("/fhir/Patient?name=a"));
     }
 
+    // "Upstreams": { "/": ... }: one server at the root of the proxy, the others still by their names
+    [Test]
+    public async Task The_server_at_the_root_answers_without_a_name_in_the_address()
+    {
+        await using var fhir = await FakeUpstream.StartAsync();
+        fhir.Answer = (context, _) => FakeUpstream.JsonAsync(
+            context,
+            $$"""{"link":[{"relation":"next","url":"{{fhir.Address}}?_getpages=7"}],"entry":[{"fullUrl":"{{fhir.Address}}/Patient/1"}]}""");
+        await using var token = await FakeUpstream.StartAsync();
+        await using var proxy = new ProxyHost(ProxyHost.Upstream("/", fhir), ProxyHost.Upstream("token", token));
+
+        using var list = await proxy.Client.GetAsync(new Uri($"/Patient?subject={ProxyHost.PublicAddress}/Patient/1", UriKind.Relative));
+        var body = await list.Content.ReadAsStringAsync();
+        using var root = await proxy.Client.GetAsync(new Uri("/", UriKind.Relative));
+        using var named = await proxy.Client.PostAsync(new Uri("/token", UriKind.Relative), null);
+        using var health = await proxy.Client.GetAsync(new Uri("/healthz", UriKind.Relative));
+
+        Assert.That(body, Is.EqualTo(
+            $$"""{"link":[{"relation":"next","url":"{{ProxyHost.PublicAddress}}?_getpages=7"}],"entry":[{"fullUrl":"{{ProxyHost.PublicAddress}}/Patient/1"}]}"""));
+        Assert.That(fhir.Requests.Select(request => request.PathAndQuery), Is.EqualTo(new[] { $"/fhir/Patient?subject={fhir.Address}/Patient/1", "/fhir/" }));
+        Assert.That(token.Requests.Single().PathAndQuery, Is.EqualTo("/fhir"));
+        Assert.That(await health.Content.ReadAsStringAsync(), Is.EqualTo("ok"));
+    }
+
     [Test]
     public async Task A_request_reaches_the_upstream_server_with_its_own_addresses()
     {
