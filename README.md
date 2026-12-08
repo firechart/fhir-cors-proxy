@@ -127,7 +127,8 @@ With it `https://fhir-proxy.clinic.example/main/Patient` is `https://fhir.clinic
 The certificate of an upstream server is checked always, and there is no setting that switches the check off. Without
 `CertificateAuthority` and `CertificateSha256` it is checked against the root certificates of the image.
 
-An outbound proxy of the network is taken from the environment variables `HTTPS_PROXY` and `NO_PROXY`, as .NET does.
+An outbound proxy of the network is taken from the environment variables `HTTPS_PROXY` and `NO_PROXY`, as .NET does: see *An outbound
+proxy* below.
 
 ### The subdomains of a domain
 
@@ -159,6 +160,34 @@ token, and with a token whatever that page has got hold of. The list of origins 
 Use it for a stand with synthetic data, or where the proxy is reached by nobody but the developers. For patient data list the origins of
 the applications. The proxy writes a warning into its log at every start while `"*"` is set, and it answers with the origin of the
 request, never with `*` itself.
+
+### An outbound proxy
+
+Where the network reaches the internet only through a corporate proxy, the container gets its address in `HTTPS_PROXY` (`HTTP_PROXY`
+for an upstream server at `http://`) and in `NO_PROXY` the servers it reaches directly:
+
+```yaml
+services:
+  fhir-cors-proxy:
+    environment:
+      HTTPS_PROXY: http://proxy.clinic.example:3128
+      NO_PROXY: .clinic.example,10.20.0.0/16,localhost
+```
+
+`NO_PROXY` is a list separated by commas, read by .NET:
+
+| Entry | What goes directly |
+|---|---|
+| `.clinic.example` | The domain and every host under it: `clinic.example`, `fhir.clinic.example`, `a.b.clinic.example`. |
+| `clinic.example` | That host alone. |
+| `10.20.30.40` | That address alone. |
+| `10.20.0.0/16` | The addresses of the network, for a server reached by its IP address. |
+
+A star is no pattern here: `*.clinic.example` matches nothing, write `.clinic.example`. A name is compared as it stands in the address
+of the upstream server and is not resolved: a server configured by its name is not found by the network of its address.
+
+Put the FHIR servers inside the network and the OpenTelemetry collector there, and the public address of the proxy itself when the
+check at the start should reach it without the corporate proxy.
 
 ### TLS
 
@@ -203,9 +232,9 @@ openssl s_client -connect fhir-proxy.clinic.example:8443 -servername fhir-proxy.
 
 The browsers of the users must trust the certificate: a request from a page to a proxy with a certificate the browser does not trust
 fails without a question to the user. A certificate of the organization's own authority works where that authority is installed on
-the workstations. The check of `PublicAddress` at the start goes by the root certificates of the image, which do not have that
-authority: the proxy then warns that its public address cannot be reached, its TLS certificate is refused. Set `CheckPublicAddress`
-to `false` there.
+the workstations. The check of `PublicAddress` at the start does not refuse such a certificate: the image does not know that
+authority, so the proxy says that the address reaches it and that the browsers must trust the certificate. An expired certificate
+and one of another host name are warnings there: no browser accepts them.
 
 Everything else of the endpoint (the protocols of TLS, client certificates, HTTP/2) is in the
 [documentation of Kestrel](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/endpoints). Whatever stands in front
@@ -281,12 +310,16 @@ itself in the answer:
 
 ```text
 [INF] Public address https://fhir-proxy.clinic.example reaches this proxy
+[INF] Public address https://fhir-proxy.clinic.example reaches this proxy. Its TLS certificate is of an authority the proxy does not know (self-signed, or of your own authority): the browsers of the users must trust it
+[WRN] Public address https://fhir-proxy.clinic.example reaches this proxy, but its TLS certificate is expired or not valid yet: the browsers refuse it. Replace the certificate
+[WRN] Public address https://fhir-proxy.clinic.example reaches this proxy, but its TLS certificate is of another host name: the browsers refuse it. Check PublicAddress and the names of the certificate
 [WRN] Public address https://fhir-proxy.clinic.example is answered (200), but not by this proxy: it leads to another service, or to another instance behind a load balancer. Check PublicAddress and the route to this proxy
-[WRN] Public address https://fhir-proxy.clinic.example cannot be reached from the proxy itself: HttpRequestException < SocketException:HostNotFound. Expected where the host cannot reach its own public address (NAT, split DNS, no way out): then set CheckPublicAddress to false. Else check PublicAddress, its DNS name and its certificate
+[WRN] Public address https://fhir-proxy.clinic.example cannot be reached from the proxy itself: HttpRequestException < SocketException:HostNotFound. Expected where the host cannot reach its own public address (NAT, split DNS, no way out): then set CheckPublicAddress to false. Else check PublicAddress and its DNS name
 ```
 
 The proxy knows itself by a random value made at its start, which its health address answers in the header `X-Cors-Proxy-Instance`.
-The check is a hint, never a condition: the proxy runs whatever it finds. A host often cannot reach its own public address although
+The check is a hint, never a condition: the proxy runs whatever it finds. The certificate at the address is looked at and never refused: nothing
+secret is sent, and whether a certificate of your own authority is trusted is decided by the browsers. A host often cannot reach its own public address although
 the browsers can, and behind a load balancer the answer may come from another instance of the proxy: in both cases the warning is
 expected, and `"CheckPublicAddress": false` switches the check off.
 
@@ -410,7 +443,7 @@ and braces.
 
 **The network reaches the internet only through a corporate proxy.** The proxy honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` of its
 container. A FHIR server on the internet needs `HTTPS_PROXY`. A FHIR server inside the network must then be in `NO_PROXY`, or the request
-goes out to the corporate proxy and fails there. The same holds for an OpenTelemetry collector. A corporate proxy that opens TLS presents
+goes out to the corporate proxy and fails there; a star is no pattern there, see *An outbound proxy*. The same holds for an OpenTelemetry collector. A corporate proxy that opens TLS presents
 a certificate of its own authority: give it as `CertificateAuthority` of the upstream server.
 
 **"The TLS certificate is refused".** The reason follows in the same line:

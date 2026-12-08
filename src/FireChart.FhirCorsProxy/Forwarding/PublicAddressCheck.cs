@@ -1,4 +1,5 @@
-using System.Security.Authentication;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using FireChart.FhirCorsProxy.Settings;
 
 namespace FireChart.FhirCorsProxy.Forwarding;
@@ -12,7 +13,9 @@ internal sealed record ProxyInstance(string Id)
 }
 
 // Once the proxy listens: does PublicAddress lead back to this proxy. It asks its own health address there and looks for its own
-// instance in the answer. Said in the log, the proxy runs whatever the check finds
+// instance in the answer. Said in the log, the proxy runs whatever the check finds.
+// The certificate there is looked at and never refused: nothing secret is sent, the proxy knows itself by its instance, and a
+// certificate of an authority the image does not know (self-signed, of the organization) is the business of the browsers
 internal sealed partial class PublicAddressCheck(ProxySettings settings, ProxyInstance instance, IHostApplicationLifetime lifetime, ILogger<PublicAddressCheck> log)
     : BackgroundService
 {
@@ -22,6 +25,16 @@ internal sealed partial class PublicAddressCheck(ProxySettings settings, ProxyIn
 
     // What stands in front of the proxy (a tunnel, a balancer) may come up a moment later
     private static readonly TimeSpan s_pause = TimeSpan.FromSeconds(3);
+
+    private enum Certificate
+    {
+        Trusted,
+        UnknownAuthority,
+        NotValidNow,
+        AnotherName
+    }
+
+    private Certificate _certificate = Certificate.Trusted;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -36,6 +49,13 @@ internal sealed partial class PublicAddressCheck(ProxySettings settings, ProxyIn
 
             // A redirect is an answer of something else: the address the browsers use is the one after it
             using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false };
+#pragma warning disable CA5359 // The request to itself carries nothing, and the answer is known by the instance: the certificate is reported, not judged
+            handler.SslOptions.RemoteCertificateValidationCallback = (_, _, chain, errors) =>
+            {
+                _certificate = Look(chain, errors);
+                return true;
+            };
+#pragma warning restore CA5359
             using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
 
             string? failure = null;
@@ -74,7 +94,7 @@ internal sealed partial class PublicAddressCheck(ProxySettings settings, ProxyIn
 
             if (response.Headers.TryGetValues(ProxyInstance.Header, out var ids) && ids.Contains(instance.Id, StringComparer.Ordinal))
             {
-                Reached(log, settings.PublicAddress);
+                Reached();
             }
             else
             {
@@ -91,10 +111,45 @@ internal sealed partial class PublicAddressCheck(ProxySettings settings, ProxyIn
         catch (Exception e) when (e is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            return UpstreamCheck.Chain(e).Any(inner => inner is AuthenticationException)
-                ? "its TLS certificate is refused"
-                : string.Join(" < ", UpstreamCheck.Chain(e).Select(UpstreamCheck.Kind));
+            return string.Join(" < ", UpstreamCheck.Chain(e).Select(UpstreamCheck.Kind));
         }
+    }
+
+    private void Reached()
+    {
+        switch (_certificate)
+        {
+            case Certificate.AnotherName:
+                ReachedAnotherName(log, settings.PublicAddress);
+                break;
+            case Certificate.NotValidNow:
+                ReachedNotValidNow(log, settings.PublicAddress);
+                break;
+            case Certificate.UnknownAuthority:
+                ReachedUnknownAuthority(log, settings.PublicAddress);
+                break;
+            default:
+                Reached(log, settings.PublicAddress);
+                break;
+        }
+    }
+
+    // What a browser would not forgive first
+    private static Certificate Look(X509Chain? chain, SslPolicyErrors errors)
+    {
+        if (errors == SslPolicyErrors.None)
+        {
+            return Certificate.Trusted;
+        }
+
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch))
+        {
+            return Certificate.AnotherName;
+        }
+
+        return chain is not null && chain.ChainStatus.Any(status => status.Status.HasFlag(X509ChainStatusFlags.NotTimeValid))
+            ? Certificate.NotValidNow
+            : Certificate.UnknownAuthority;
     }
 
     private async Task StartedAsync(CancellationToken stopping)
@@ -108,9 +163,18 @@ internal sealed partial class PublicAddressCheck(ProxySettings settings, ProxyIn
     [LoggerMessage(Level = LogLevel.Information, Message = "Public address {PublicAddress} reaches this proxy")]
     private static partial void Reached(ILogger log, string publicAddress);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Public address {PublicAddress} reaches this proxy. Its TLS certificate is of an authority the proxy does not know (self-signed, or of your own authority): the browsers of the users must trust it")]
+    private static partial void ReachedUnknownAuthority(ILogger log, string publicAddress);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Public address {PublicAddress} reaches this proxy, but its TLS certificate is expired or not valid yet: the browsers refuse it. Replace the certificate")]
+    private static partial void ReachedNotValidNow(ILogger log, string publicAddress);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Public address {PublicAddress} reaches this proxy, but its TLS certificate is of another host name: the browsers refuse it. Check PublicAddress and the names of the certificate")]
+    private static partial void ReachedAnotherName(ILogger log, string publicAddress);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Public address {PublicAddress} is answered ({Status}), but not by this proxy: it leads to another service, or to another instance behind a load balancer. Check PublicAddress and the route to this proxy")]
     private static partial void Another(ILogger log, string publicAddress, int status);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Public address {PublicAddress} cannot be reached from the proxy itself: {Reason}. Expected where the host cannot reach its own public address (NAT, split DNS, no way out): then set CheckPublicAddress to false. Else check PublicAddress, its DNS name and its certificate")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Public address {PublicAddress} cannot be reached from the proxy itself: {Reason}. Expected where the host cannot reach its own public address (NAT, split DNS, no way out): then set CheckPublicAddress to false. Else check PublicAddress and its DNS name")]
     private static partial void Unreachable(ILogger log, string publicAddress, string reason);
 }
